@@ -836,6 +836,7 @@ npm run typecheck
 npm run auth:smoke            # nonce -> signature -> session -> refresh -> logout
 npm run profiles:smoke        # username rules, uniqueness, avatar urls
 npm run ramp:smoke            # KYC gate, quote, order, verify; live Gaian sandbox
+npm run offramp:smoke         # payout quote, order, XDR, refusals; live Gaian sandbox
 npm run wallets:smoke         # provision, withdraw, replay; live Fystack testnet
 npm run smoke:integrations    # live Fystack + Gaian checks
 npm run db:smoke              # live schema + constraint checks
@@ -843,6 +844,31 @@ npm run smoke:gaian           # Gaian auth + parseQr
 python3 scripts/fystack_smoke.py                        # Fystack auth + Stellar address
 node --env-file=.env scripts/fystack_signing_probe.mjs  # Stellar signing probe
 ```
+
+Scripts read `.env` if it exists and the environment otherwise, so the same
+command works on a machine with a filled-in file and on a runner that injects
+the variables directly.
+
+### 11.1 CI
+
+`.github/workflows/ci.yml` runs two jobs on every push and pull request.
+
+**Offline**, on a Postgres 16 service container: typecheck, `db:migrate` against
+an empty database, then `db:smoke`, `auth:smoke` and `profiles:smoke`. Those
+three build the app, which constructs the vendor clients, but never call them —
+so placeholder credentials satisfy the loader and the job needs no account. It
+runs the migration path from zero, which is the one thing a developer machine
+with an existing database never exercises.
+
+**Live**, gated on sandbox credentials being present: `smoke:integrations`,
+`ramp:smoke`, `offramp:smoke` and `wallets:smoke`. Without them the steps are
+skipped, not failed, because a fork cannot hold the credentials and a red build
+there would hide the offline result. The skip is visible as `skipped` per step,
+so a green run does not claim the live suites passed.
+
+The database URL in CI carries `sslmode=disable`: the service container has no
+TLS, and `src/db/client.ts` reads libpq's `sslmode` for exactly that case. Every
+other URL, including every hosted one, keeps TLS on.
 
 ---
 

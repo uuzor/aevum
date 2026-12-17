@@ -89,7 +89,7 @@ Three more belong to the payout side:
 cp .env.example .env      # fill in Gaian, Fystack, Postgres and auth settings
 npm install
 npm run db:migrate
-npm run dev               # http://localhost:3000
+npm run dev               # http://localhost:3001 (PORT overrides)
 ```
 
 Requires Node 22.18+ (the code runs TypeScript directly via type stripping, which is unflagged from
