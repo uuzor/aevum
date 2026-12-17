@@ -92,7 +92,8 @@ npm run db:migrate
 npm run dev               # http://localhost:3000
 ```
 
-Requires Node 22+ (the code runs TypeScript directly via type stripping) and a Postgres database.
+Requires Node 22.18+ (the code runs TypeScript directly via type stripping, which is unflagged from
+that version) and a Postgres database. CI runs on 22 and 24 is what it is developed on.
 
 ### Verification
 
@@ -138,7 +139,10 @@ has to be told the bank BIN rather than discover it.
   status is readable, but nothing here approves one.
 - Vendor webhook ingestion. `provider_events` and its idempotent insert exist and are smoke-tested,
   but no route consumes them, because neither vendor pushes what this flow needs.
-- CI, and any deployment artifact.
+- Any deployment artifact. CI exists (`.github/workflows/ci.yml`): typecheck, a fresh-database
+  migration and the three suites that need no vendor account run on every push; the live vendor
+  suites run only where sandbox credentials are configured, and are skipped rather than failed
+  otherwise.
 - Any frontend wiring. `web/` is the imported AevumPay UI: it builds, but it connects an EVM
   wallet and talks to contracts, not to this API. See [`web/README.md`](web/README.md) for the
   mapping between the two and what has to be replaced.
