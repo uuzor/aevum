@@ -38,10 +38,25 @@ export interface RampUserRow {
   updated_at: Date
 }
 
+export type RampDirection = 'on' | 'off'
+
+/** Where an off-ramp pays out; null on an on-ramp quote or order. */
+export interface RampPayout {
+  country: string
+  bankCode: string
+  accountNumber: string
+  beneficiaryName: string | null
+}
+
 export interface RampQuoteRow {
   id: string
   owner_address: string
   quote_id: string
+  direction: RampDirection
+  payout_country: string | null
+  payout_bank_code: string | null
+  payout_account_number: string | null
+  payout_beneficiary_name: string | null
   fiat_amount: string
   fiat_currency: string
   settlement_amount: string
@@ -56,6 +71,11 @@ export interface RampOrderRow {
   owner_address: string
   gaian_order_id: string
   quote_id: string
+  direction: RampDirection
+  payout_country: string | null
+  payout_bank_code: string | null
+  payout_account_number: string | null
+  payout_beneficiary_name: string | null
   status: string
   status_label: string | null
   fiat_amount: string

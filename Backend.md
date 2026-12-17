@@ -383,7 +383,7 @@ resolves in place. The approval surface stays theirs; the record, state and audi
 
 ## 5. API surface
 
-Twenty-one routes. Everything is `/v1`.
+Twenty-four routes. Everything is `/v1`.
 
 ```
 POST   /auth/nonce                         { address, purpose? } -> challenge to sign
@@ -402,6 +402,9 @@ POST   /ramp/users/:id/wallet              { address, nonce, signature } -> 200 
 GET    /ramp/users/:id/markets             -> 200 { markets }
 
 POST   /ramp/quote                         { qrString, amount, chainId?, settlementCurrency? } -> 200 quote
+GET    /ramp/banks?country=PH              -> 200 { country, banks }, 502 when the vendor has none
+POST   /ramp/payout-accounts/verify        { country, accountNumber, bankCode } -> 200 { valid, accountName }
+POST   /ramp/sell/quote                    { country, accountNumber, bankCode, amount } -> 200 payout quote
 POST   /ramp/orders                        { quoteId } + Idempotency-Key -> 201 order, 200 on replay
 POST   /ramp/orders/:id/verify             { txHash } -> 200 { verified, statusLabel, order }
 GET    /ramp/orders/:id                    -> 200 order (refreshes status if stale)
@@ -427,7 +430,7 @@ request body.
 the API key lives here. It is the one money-moving route that is not a mere record write, so it
 carries `Idempotency-Key`.
 
-All twenty-one are built and covered by the smoke suites. The status codes are part of the
+All twenty-four are built and covered by the smoke suites. The status codes are part of the
 contract — `201` and `202` mean "accepted now", `200` means "you already asked for this".
 
 The caller's key is **not** forwarded to Fystack. Fystack rejects any `X-Idempotency-Key` that is
@@ -522,12 +525,18 @@ ramp_users(
 -- accounts, one per linked wallet. KYC lives on the identity, orders on the row.
 
 ramp_quotes(
-  id uuid PK, owner_address -> profiles, quote_id UNIQUE, fiat_amount, fiat_currency,
-  settlement_amount, settlement_currency, exchange_rate, expires_at, created_at
+  id uuid PK, owner_address -> profiles, quote_id UNIQUE, direction on|off,
+  payout_country, payout_bank_code, payout_account_number, payout_beneficiary_name,
+  fiat_amount, fiat_currency, settlement_amount, settlement_currency, exchange_rate,
+  expires_at, created_at,
+  CHECK (direction = 'on' OR payout_country, payout_bank_code, payout_account_number
+         are all present)
 )
 
 ramp_orders(
   id uuid PK, owner_address -> profiles, gaian_order_id UNIQUE, quote_id,
+  direction on|off, payout_country, payout_bank_code, payout_account_number,
+  payout_beneficiary_name,
   status, status_label, fiat_amount NUMERIC(20,2), fiat_currency,
   settlement_amount NUMERIC(38,18), settlement_currency,
   deposit_address, memo, encoded_transaction, expires_at, tx_hash,
@@ -552,7 +561,7 @@ provider_events(
 )
 ```
 
-Four additions to the original sketch, each forced by something the integrations actually do:
+Five additions to the original sketch, each forced by something the integrations actually do:
 
 - **`request_hash` on every idempotent table.** §5 promises `409 IDEMPOTENCY_KEY_REUSED` when a key
   is reused with a different body, but `(owner_address, reference_id)` alone cannot tell the two
@@ -712,6 +721,31 @@ documentation. They are recorded so nobody re-derives them.
 - `X-Request-ID` is documented as optional. We always send it and never tested omitting it, so
   "required in practice" is unverified — treat it as required by convention.
 
+### Gaian, payout side
+
+Probed against the same sandbox that serves the on-ramp. The direction changes the answer more than
+the docs suggest.
+
+- **`quoteDirect` works in sandbox; `listBanks` does not.** A PH payout quotes normally (10,000 PHP →
+  158.2159 USDC, rate 63.5840) while `GET /bank/list` answers `502` for VN and PH alike. Gaian
+  documents both as production-only, so only the quote is actually usable here.
+- **`verifyAccount` is stubbed.** Any account number — including `0000000000` — returns
+  `valid: true` and the same canned name (`TRAN MINH QUANG`) that a real VN account returned. The
+  sandbox cannot reject an account, so nothing in this flow can depend on it doing so.
+- **A payout quote carries a payout block, not a QR.** `qrInfo` comes back as
+  `{ country, bankBin, accountNumber, beneficiaryName, encodedString: "" }`. The beneficiary name is
+  the vendor's and is the one the transfer is made against, which is why the API stores it and does
+  not accept a caller-supplied name.
+- **The floor is denominated in USD.** A 1 PHP quote is refused with
+  `Amount must be greater than $0.7` — the check is on `settlementBaseUsd`, not on the local amount.
+- **A quote is single-use and says so.** Consuming it twice is
+  `409 order already submitted for this quote`, which surfaces as `VENDOR_CONFLICT` rather than as a
+  duplicate order.
+- **Corridor permission is per identity.** A PH identity is refused a VN payout with
+  `403 KYC verification is required for transactions in VN`; a VN identity is refused the same
+  request with `403 Payments are not permitted for your nationality in VN`. Neither means the
+  sandbox lacks VN — it means this identity may not use it. PH is the corridor verified end to end.
+
 ### Open items
 
 1. **Cavos is untested.** It carries social login; the key in `.env` is unverified.
@@ -831,7 +865,11 @@ node --env-file=.env scripts/fystack_signing_probe.mjs  # Stellar signing probe
    keep the backend strictly out of balance reads? D2 says keep it out; happy to revisit.
 6. Should `reference_id` be required on `/ramp/quote` too? A quote is read-only and costs nothing,
    but a double-submitted quote could still confuse the UI's order flow.
-7. **What does the first allow rule cover?** Answered for the demo: `Spikey` carries
+7. **Must a payout account be verified before a quote?** Nothing enforces it: `verifyAccount` and
+   `sellQuote` are separate calls, and the sandbox cannot reject an account anyway, so a required
+   ordering would be untestable here. Production is where the answer matters — if an unverified
+   account can be quoted, a payout can be addressed to a typo.
+8. **What does the first allow rule cover?** Answered for the demo: `Spikey` carries
    `principal.api_key_id in ["30e9066c-…"] && withdrawal.amount <= 100`, is attached to the wallet,
    and was verified to bypass approval end to end. Because `withdrawal.amount` is in asset units,
    re-express the cap as `withdrawal.value_usd` before it governs more than one asset. Still open:
@@ -1184,4 +1222,29 @@ are time-limited, so the route mints a fresh one on every call and a second atte
 request as the first. Whether Gaian accepts a new session for a rejected user is unverified — no
 rejection has been produced in the sandbox.
 
-Not built yet: off-ramp (`quoteDirect` plus a bank transfer).
+### 18.3 Off-ramp
+
+`POST /ramp/sell/quote` is the only new vendor call in the payout direction; everything after it is
+the order pipeline from 18.1, because Gaian consumes a bank quote and a QR quote through the same
+`placeOrder`. The order records `direction: "off"` and a copy of the payout block, so a client can
+say where the money went without joining back to a quote that may have expired.
+
+The payout destination is snapshotted at quote time and copied onto the order. It is deliberately
+not re-read at payment time: the order is the record of where funds were sent, and a destination
+that could still change after the quote would be a way to redirect a payment after the user had
+already agreed to it.
+
+`GET /ramp/banks` exists because a client cannot invent a bank BIN, but in sandbox it can only
+report the vendor's `502`. `POST /ramp/payout-accounts/verify` passes the vendor's `valid` flag
+through untouched — including `false`, which is a normal answer to a typo and not an error — and in
+sandbox that flag is always `true` because the vendor does not validate there.
+
+The fifteen checks in `npm run offramp:smoke` cover the payout path end to end in the PH corridor:
+session required, country validated before the vendor is called, account verification shape, the
+bank list's mapped failure, a live quote, the USD floor refusal, a corridor refusal for this
+identity, the order carrying its payout, the envelope paying USDC from the payer to the vendor for
+exactly the quoted amount, idempotent replay, single-use quotes, cross-caller isolation, the stored
+direction on read, and a bogus hash verifying as `false`.
+
+Not verified: the paid leg. No payout has been funded, so `payment_received → completed` on an
+off-ramp order has never been observed — the same gap as 18.1, for the same reason.

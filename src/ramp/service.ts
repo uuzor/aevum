@@ -1,3 +1,4 @@
+import type { Bank } from '@gaian-network/sdk'
 import type { AuthService } from '../auth/service.ts'
 import type { Database } from '../db/client.ts'
 import { hashRequest } from '../db/errors.ts'
@@ -15,7 +16,7 @@ import {
   upsertRampUser,
 } from '../db/repositories/ramp.ts'
 import { listWalletsForOwner } from '../db/repositories/wallets.ts'
-import type { RampOrderRow, RampUserRow } from '../db/types.ts'
+import type { RampOrderRow, RampPayout, RampUserRow } from '../db/types.ts'
 import { trimTrailingZeros } from '../db/values.ts'
 import { AppError } from '../http/errors.ts'
 import { IntegrationError } from '../integrations/errors.ts'
@@ -42,6 +43,10 @@ export interface RampUserView {
 export interface RampOrderView {
   id: string
   quoteId: string
+  /** Which way the money moves; `off` pays out to a bank account. */
+  direction: 'on' | 'off'
+  /** Null for an on-ramp order. */
+  payout: RampPayout | null
   /** The vendor's numeric order state, paired with the label it gives it. */
   status: number
   statusLabel: string | null
@@ -65,6 +70,38 @@ export interface QuoteInput {
   amount: number
   chainId?: number
   settlementCurrency?: string
+}
+
+export interface SellQuoteInput {
+  country: string
+  accountNumber: string
+  bankCode: string
+  /** Fiat amount to deliver, in the country's own currency. */
+  amount: number
+  chainId?: number
+  settlementCurrency?: string
+}
+
+export interface SellQuoteView {
+  quoteId: string
+  direction: 'off'
+  fiatAmount: string
+  fiatCurrency: string
+  settlementAmount: string
+  settlementCurrency: string
+  exchangeRate: string
+  protocolFeeUsd: string
+  minimumFeeUsd: string
+  expiresAt: string
+  payout: RampPayout
+}
+
+export interface PayoutAccountView {
+  country: string
+  accountNumber: string
+  bankCode: string
+  valid: boolean
+  accountName: string | null
 }
 
 export interface RampWalletLinkView {
@@ -96,6 +133,13 @@ export interface RampService {
     proof: { address: string; nonce: string; signature: string },
   ): Promise<RampWalletLinkView>
   quote(ownerAddress: string, input: QuoteInput): Promise<Awaited<ReturnType<GaianClientApi['quote']>>>
+  banks(country: string): Promise<{ country: string; banks: Bank[] }>
+  verifyPayoutAccount(input: {
+    country: string
+    accountNumber: string
+    bankCode: string
+  }): Promise<PayoutAccountView>
+  sellQuote(ownerAddress: string, input: SellQuoteInput): Promise<SellQuoteView>
   placeOrder(
     ownerAddress: string,
     input: { quoteId: string },
@@ -136,6 +180,8 @@ export function createRampService(deps: RampServiceDeps): RampService {
     return {
       id: row.id,
       quoteId: row.quote_id,
+      direction: row.direction,
+      payout: toPayoutView(row),
       status: Number.isFinite(status) ? status : -1,
       statusLabel: row.status_label,
       terminal: isTerminalOrderStatus(status),
@@ -150,6 +196,16 @@ export function createRampService(deps: RampServiceDeps): RampService {
       txHash: row.tx_hash,
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
+    }
+  }
+
+  function toPayoutView(row: RampOrderRow): RampPayout | null {
+    if (row.payout_account_number === null) return null
+    return {
+      country: row.payout_country!,
+      bankCode: row.payout_bank_code!,
+      accountNumber: row.payout_account_number,
+      beneficiaryName: row.payout_beneficiary_name,
     }
   }
 
@@ -177,6 +233,11 @@ export function createRampService(deps: RampServiceDeps): RampService {
       }
       if (error.httpStatus === 400) throw new AppError(400, 'VENDOR_REFUSED', message)
       if (error.httpStatus === 409) throw new AppError(409, 'VENDOR_CONFLICT', message)
+      // 5xx means the vendor failed, not that this process did; saying so keeps
+      // the caller from treating a vendor outage as a bug on their side.
+      if (error.httpStatus >= 500) {
+        throw new AppError(502, 'VENDOR_UNAVAILABLE', `${error.integration} is unavailable`)
+      }
       throw error
     }
   }
@@ -334,6 +395,7 @@ export function createRampService(deps: RampServiceDeps): RampService {
       await createRampQuote(db, {
         ownerAddress,
         quoteId: quote.quoteId,
+        direction: 'on',
         fiatAmount: quote.fiatAmount.toFixed(2),
         fiatCurrency: quote.fiatCurrency,
         settlementAmount: quote.settlementAmount,
@@ -342,6 +404,94 @@ export function createRampService(deps: RampServiceDeps): RampService {
         expiresAt: new Date(quote.expiresAt),
       })
       return quote
+    },
+
+    /**
+     * The banks a payout can go to. Gaian documents this as production-only and
+     * its sandbox answers `502`, so this surfaces as `VENDOR_UNAVAILABLE` rather
+     * than as an empty list — an empty list would read as "no banks in this
+     * country", which is a different and wrong answer.
+     */
+    async banks(country) {
+      const banks = await callVendor(() => gaian.listBanks(country))
+      return { country, banks }
+    },
+
+    /**
+     * Confirms a beneficiary account before a quote names it. `valid: false` is
+     * the vendor's answer, not an error: a wrong account number is a normal
+     * thing for a user to type.
+     */
+    async verifyPayoutAccount(input) {
+      const result = await callVendor(() =>
+        gaian.verifyAccount({
+          country: input.country,
+          accountNumber: input.accountNumber,
+          code: input.bankCode,
+        }),
+      )
+      return {
+        country: input.country,
+        accountNumber: input.accountNumber,
+        bankCode: input.bankCode,
+        valid: result.valid,
+        accountName: result.accountName,
+      }
+    },
+
+    /**
+     * Off-ramp quote: fiat is delivered to a bank account. The beneficiary name
+     * stored is the vendor's, from the quote's payout block, because that is the
+     * name the payout is made against — the caller's own spelling of it is not
+     * authoritative and is deliberately not accepted.
+     */
+    async sellQuote(ownerAddress, input) {
+      const user = await requireRampUser(ownerAddress)
+      const quote = await callVendor(() =>
+        gaian.quoteDirect({
+          userId: user.gaian_user_id,
+          accountNumber: input.accountNumber,
+          code: input.bankCode,
+          amount: input.amount,
+          country: input.country,
+          chainId: input.chainId ?? STELLAR_CHAIN_ID,
+          settlementCurrency: input.settlementCurrency ?? DEFAULT_SETTLEMENT_CURRENCY,
+        }),
+      )
+
+      const payout = {
+        country: quote.qrInfo?.country ?? input.country,
+        bankCode: quote.qrInfo?.bankBin ?? input.bankCode,
+        accountNumber: quote.qrInfo?.accountNumber ?? input.accountNumber,
+        beneficiaryName: quote.qrInfo?.beneficiaryName ?? null,
+      }
+
+      await createRampQuote(db, {
+        ownerAddress,
+        quoteId: quote.quoteId,
+        direction: 'off',
+        payout,
+        fiatAmount: quote.fiatAmount.toFixed(2),
+        fiatCurrency: quote.fiatCurrency,
+        settlementAmount: quote.settlementAmount,
+        settlementCurrency: quote.settlementCurrency,
+        exchangeRate: quote.exchangeRate,
+        expiresAt: new Date(quote.expiresAt),
+      })
+
+      return {
+        quoteId: quote.quoteId,
+        direction: 'off' as const,
+        fiatAmount: quote.fiatAmount.toFixed(2),
+        fiatCurrency: quote.fiatCurrency,
+        settlementAmount: quote.settlementAmount,
+        settlementCurrency: quote.settlementCurrency,
+        exchangeRate: quote.exchangeRate,
+        protocolFeeUsd: quote.protocolFeeUsd,
+        minimumFeeUsd: quote.minimumFeeUsd,
+        expiresAt: quote.expiresAt,
+        payout,
+      }
     },
 
     async placeOrder(ownerAddress, input, idempotencyKey) {
@@ -374,6 +524,16 @@ export function createRampService(deps: RampServiceDeps): RampService {
         ownerAddress,
         gaianOrderId: placed.orderId,
         quoteId: input.quoteId,
+        direction: quote.direction,
+        payout:
+          quote.payout_account_number === null
+            ? null
+            : {
+                country: quote.payout_country!,
+                bankCode: quote.payout_bank_code!,
+                accountNumber: quote.payout_account_number,
+                beneficiaryName: quote.payout_beneficiary_name,
+              },
         status: String(placed.status),
         statusLabel: placed.statusLabel,
         fiatAmount: quote.fiat_amount,

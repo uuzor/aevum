@@ -5,6 +5,7 @@ import type { AppDependencies } from '../deps.ts'
 import { ValidationError } from '../errors.ts'
 import { requireIdempotencyKey } from '../idempotency.ts'
 import { createRateLimiter, enforceRateLimit } from '../rate-limit.ts'
+import { ISO_3166_ALPHA_2_CODES } from '@gaian-network/sdk'
 import { asObject, requiredString } from '../validate.ts'
 
 const WINDOW_MS = 5 * 60 * 1000
@@ -29,6 +30,12 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
   const verifyPerOwner = createRateLimiter({ limit: 20, windowMs: WINDOW_MS })
   // Linking is a vendor write plus a signature check, and a user does it once.
   const walletLinkPerOwner = createRateLimiter({ limit: 10, windowMs: WINDOW_MS })
+  // The bank list is static per country and the client caches it, so it needs
+  // only enough headroom for a country switch.
+  const banksPerOwner = createRateLimiter({ limit: 30, windowMs: WINDOW_MS })
+  // Verifying an account is a vendor call per keystroke burst; the client should
+  // verify once per account, not once per digit.
+  const payoutVerifyPerOwner = createRateLimiter({ limit: 30, windowMs: WINDOW_MS })
 
   app.post('/ramp/users', async (request, reply) => {
     const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
@@ -95,6 +102,41 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
     })
   })
 
+  app.get('/ramp/banks', async (request) => {
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    enforceRateLimit(banksPerOwner, `owner:${session.address}`)
+
+    const query = request.query as Record<string, unknown>
+    return deps.ramp.banks(readCountry(query.country))
+  })
+
+  app.post('/ramp/payout-accounts/verify', async (request) => {
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    enforceRateLimit(payoutVerifyPerOwner, `owner:${session.address}`)
+
+    const body = asObject(request.body)
+    return deps.ramp.verifyPayoutAccount({
+      country: readCountry(body.country),
+      accountNumber: readAccountNumber(body.accountNumber),
+      bankCode: readBankCode(body.bankCode),
+    })
+  })
+
+  app.post('/ramp/sell/quote', async (request) => {
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    enforceRateLimit(quotePerOwner, `owner:${session.address}`)
+
+    const body = asObject(request.body)
+    return deps.ramp.sellQuote(session.address, {
+      country: readCountry(body.country),
+      accountNumber: readAccountNumber(body.accountNumber),
+      bankCode: readBankCode(body.bankCode),
+      amount: readAmount(body.amount),
+      chainId: readChainId(body.chainId),
+      settlementCurrency: readSettlementCurrency(body.settlementCurrency),
+    })
+  })
+
   app.post('/ramp/orders', async (request, reply) => {
     const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
     const idempotencyKey = requireIdempotencyKey(request.headers['idempotency-key'])
@@ -137,6 +179,41 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
  * for a VND QR — so it must stay a number the vendor can read, never a string we
  * silently coerce.
  */
+/**
+ * Gaian routes on ISO-3166-1 alpha-2, and a country it does not support fails
+ * deep in the vendor call with a message about KYC rather than about the
+ * country. Checking the code against the vendor's own list refuses it here.
+ */
+function readCountry(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new ValidationError('country', 'country must be an ISO-3166-1 alpha-2 code')
+  }
+  const country = value.trim().toUpperCase()
+  if (!ISO_3166_ALPHA_2_CODES.has(country)) {
+    throw new ValidationError('country', 'country must be an ISO-3166-1 alpha-2 code')
+  }
+  return country
+}
+
+/** A bank BIN from the vendor's list; digits, but not assumed to be only digits. */
+function readBankCode(value: unknown): string {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9]{2,20}$/.test(value.trim())) {
+    throw new ValidationError('bankCode', 'bankCode must be a bank BIN from the bank list')
+  }
+  return value.trim()
+}
+
+/**
+ * Account numbers are national formats. They are kept as the user typed them
+ * (digits only) and never interpreted, because a leading zero is significant.
+ */
+function readAccountNumber(value: unknown): string {
+  if (typeof value !== 'string' || !/^[0-9]{4,34}$/.test(value.trim())) {
+    throw new ValidationError('accountNumber', 'accountNumber must be 4 to 34 digits')
+  }
+  return value.trim()
+}
+
 function readAmount(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
     throw new ValidationError('amount', 'amount must be a positive number in the QR currency')

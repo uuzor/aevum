@@ -1,6 +1,6 @@
 import type { Queryable } from '../client.ts'
 import { isUniqueViolation } from '../errors.ts'
-import type { RampOrderRow, RampQuoteRow, RampUserRow } from '../types.ts'
+import type { RampDirection, RampOrderRow, RampPayout, RampQuoteRow, RampUserRow } from '../types.ts'
 import { replayOrConflict, type Replay } from './idempotency.ts'
 
 /**
@@ -56,6 +56,8 @@ export interface CreateRampOrderInput {
   ownerAddress: string
   gaianOrderId: string
   quoteId: string
+  direction: RampDirection
+  payout?: RampPayout | null
   status: string
   fiatAmount: string
   fiatCurrency: string
@@ -91,15 +93,21 @@ export async function createRampOrderIdempotent(
   try {
     const rows = await db.query<RampOrderRow>(
       `INSERT INTO ramp_orders
-         (owner_address, gaian_order_id, quote_id, status, status_label, fiat_amount, fiat_currency,
-          settlement_amount, settlement_currency, deposit_address, memo, encoded_transaction,
-          expires_at, reference_id, request_hash)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+         (owner_address, gaian_order_id, quote_id, direction, payout_country, payout_bank_code,
+          payout_account_number, payout_beneficiary_name, status, status_label, fiat_amount,
+          fiat_currency, settlement_amount, settlement_currency, deposit_address, memo,
+          encoded_transaction, expires_at, reference_id, request_hash)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
        RETURNING *`,
       [
         input.ownerAddress,
         input.gaianOrderId,
         input.quoteId,
+        input.direction,
+        input.payout?.country ?? null,
+        input.payout?.bankCode ?? null,
+        input.payout?.accountNumber ?? null,
+        input.payout?.beneficiaryName ?? null,
         input.status,
         input.statusLabel ?? null,
         input.fiatAmount,
@@ -154,6 +162,8 @@ export async function updateRampOrderStatus(
 export interface CreateRampQuoteInput {
   ownerAddress: string
   quoteId: string
+  direction: RampDirection
+  payout?: RampPayout | null
   fiatAmount: string
   fiatCurrency: string
   settlementAmount: string
@@ -168,13 +178,19 @@ export async function createRampQuote(
 ): Promise<RampQuoteRow> {
   const rows = await db.query<RampQuoteRow>(
     `INSERT INTO ramp_quotes
-       (owner_address, quote_id, fiat_amount, fiat_currency, settlement_amount,
-        settlement_currency, exchange_rate, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       (owner_address, quote_id, direction, payout_country, payout_bank_code,
+        payout_account_number, payout_beneficiary_name, fiat_amount, fiat_currency,
+        settlement_amount, settlement_currency, exchange_rate, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
      RETURNING *`,
     [
       input.ownerAddress,
       input.quoteId,
+      input.direction,
+      input.payout?.country ?? null,
+      input.payout?.bankCode ?? null,
+      input.payout?.accountNumber ?? null,
+      input.payout?.beneficiaryName ?? null,
       input.fiatAmount,
       input.fiatCurrency,
       input.settlementAmount,

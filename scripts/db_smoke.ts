@@ -250,6 +250,7 @@ try {
       ownerAddress: address,
       gaianOrderId: `order-${runId}`,
       quoteId: `quote-${runId}`,
+      direction: 'on',
       status: 'awaiting_deposit',
       statusLabel: 'awaiting_deposit',
       fiatAmount: '20000',

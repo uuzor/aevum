@@ -1,9 +1,11 @@
 import { GaianClient, GaianError, VerifyVerified } from '@gaian-network/sdk'
 import type {
+  Bank,
+  QuoteDirectRequest,
+  QuoteDirectResponse,
   QuoteRequest,
   QuoteResponse,
   SubmitKycRequest,
-  UpdateKycRequest,
   User,
   WalletInfo,
 } from '@gaian-network/sdk'
@@ -214,12 +216,6 @@ export function createGaianClient(options: GaianClientOptions) {
       return { userId: data.userId, email: data.email, kycStatus: data.kycStatus }
     },
 
-    async updateKyc(input: UpdateKycRequest): Promise<KycSubmission> {
-      const res = await wrap(() => sdk.updateKyc(input))
-      const data = unwrap(res.data, 'updateKyc')
-      return { userId: data.userId, email: data.email, kycStatus: data.kycStatus }
-    },
-
     async getUser(userId: string): Promise<User> {
       const res = await wrap(() => sdk.getUserById({ userId }))
       return unwrap(res.data, 'getUserById')
@@ -287,14 +283,36 @@ export function createGaianClient(options: GaianClientOptions) {
       return { status: data.status, statusLabel: data.statusLabel }
     },
 
-    async listBanks(country: string): Promise<unknown> {
-      const res = await wrap(() => sdk.listBanks({ country }))
-      return res.data
+    /**
+     * Direct-bank-transfer quote: the caller names a bank account instead of
+     * scanning a QR, and the fiat side is delivered to it. Gaian documents this
+     * endpoint as production-only, and its sandbox answers `502` for the bank
+     * list while still quoting PH payouts — so availability is a vendor fact,
+     * not something this client can assume.
+     */
+    async quoteDirect(input: QuoteDirectRequest): Promise<QuoteDirectResponse> {
+      const res = await wrap(() => sdk.quoteDirect(input))
+      return unwrap(res.data, 'quoteDirect')
     },
 
-    async getOrganizationBalance(): Promise<unknown> {
-      const res = await wrap(() => sdk.getOrganizationBalance())
-      return res.data
+    /**
+     * A rejected account number is `200` with `valid: false`, not an error, so
+     * the flag is returned and the caller decides.
+     */
+    async verifyAccount(input: {
+      country: string
+      accountNumber: string
+      code: string
+    }): Promise<{ valid: boolean; accountName: string | null }> {
+      const res = await wrap(() => sdk.verifyAccount(input))
+      const data = unwrap(res.data, 'verifyAccount')
+      return { valid: data.valid, accountName: data.accountName }
+    },
+
+    async listBanks(country: string): Promise<Bank[]> {
+      const res = await wrap(() => sdk.listBanks({ country }))
+      const data = unwrap(res.data, 'listBanks')
+      return data.banks ?? []
     },
   }
 }

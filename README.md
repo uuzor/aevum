@@ -13,7 +13,7 @@ This repository is the backend. A Next.js frontend lives in [`web/`](web/).
 
 Every route below is implemented and verified against the live vendor sandboxes.
 
-Twenty-one routes, all under `/v1`. `:id` is always our own UUID, scoped to the caller.
+Twenty-four routes, all under `/v1`. `:id` is always our own UUID, scoped to the caller.
 
 | Area | Routes | Notes |
 | - | - | - |
@@ -22,6 +22,7 @@ Twenty-one routes, all under `/v1`. `:id` is always our own UUID, scoped to the 
 | Profiles | `PUT /profiles/me`, `GET /profiles/:username` | usernames are reserved atomically; unclaimed reads `404` |
 | Ramp identity | `POST /ramp/users`, `GET /ramp/users/:id`, `POST /ramp/users/:id/kyc-link`, `GET /ramp/users/:id/markets`, `POST /ramp/users/:id/wallet` | Gaian KYC, open corridors, linked addresses |
 | Ramp orders | `POST /ramp/quote`, `POST /ramp/orders`, `POST /ramp/orders/:id/verify`, `GET /ramp/orders/:id` | quote → order → sign → verify → status |
+| Off-ramp | `GET /ramp/banks`, `POST /ramp/payout-accounts/verify`, `POST /ramp/sell/quote` | fiat out to a bank account; consumes the same order route |
 | Wallets | `POST /wallets/provision`, `GET /wallets`, `POST /wallets/:id/withdraw`, `GET /wallets/:id/withdrawals/:withdrawalId` | Fystack MPC; withdrawals may sit in `PENDING_APPROVAL` |
 
 `POST /wallets/provision`, `POST /wallets/:id/withdraw` and `POST /ramp/orders` require an
@@ -42,6 +43,22 @@ POST /ramp/orders/:id/verify   { txHash } -> verified, refreshed status
 GET  /ramp/orders/:id          status, with a cache window
 ```
 
+### The off-ramp, end to end
+
+```
+GET  /ramp/banks?country=PH                    banks a payout can go to (production-only at Gaian)
+POST /ramp/payout-accounts/verify              { country, accountNumber, bankCode } -> { valid, accountName }
+POST /ramp/sell/quote                          { country, accountNumber, bankCode, amount } -> quote
+POST /ramp/orders                              { quoteId } + Idempotency-Key -> unsigned XDR
+   ...the browser signs the same USDC payment as an on-ramp...
+POST /ramp/orders/:id/verify                   { txHash } -> verified, refreshed status
+GET  /ramp/orders/:id                          direction "off", with the bank it pays
+```
+
+The order pipeline is shared, because Gaian's is: `placeOrder` consumes a QR quote and a bank quote
+the same way, and both produce a USDC payment from the payer. What differs is the quote, and the
+order records `direction` and a snapshot of the payout destination so it can never be re-pointed.
+
 Three vendor behaviours shape this flow, and each cost real time to discover:
 
 - **Gaian has no webhook.** KYC approval is learned by polling, and the vendor's read lags its own
@@ -52,6 +69,19 @@ Three vendor behaviours shape this flow, and each cost real time to discover:
 - **The first wallet linked to a Gaian user is primary for good.** Linking a second address works
   but never moves settlement, so `POST /ramp/users/:id/wallet` reports `settlementAddress` instead
   of implying otherwise.
+
+Three more belong to the payout side:
+
+- **`listBanks` answers `502` in sandbox** while `quoteDirect` works. The bank list is documented as
+  production-only, so the route surfaces `502 VENDOR_UNAVAILABLE` rather than an empty list, which
+  would read as "no banks in this country".
+- **`verifyAccount` does not validate in sandbox.** A nonexistent account number comes back
+  `valid: true` with a canned name, so the route passes the vendor's answer through untouched and
+  the smoke pins the shape, not the vendor's opinion of the account.
+- **Corridor availability is per identity, not per country.** A Philippine identity is refused a VN
+  payout as `403 KYC_REQUIRED`, and a Vietnamese identity is refused the same payout as
+  `403 PAYMENT_NOT_PERMITTED` — "Payments are not permitted for your nationality in VN". PH is the
+  corridor verified end to end.
 
 ## Quickstart
 
@@ -66,13 +96,14 @@ Requires Node 22+ (the code runs TypeScript directly via type stripping) and a P
 
 ### Verification
 
-Six smoke suites run against the real vendor sandboxes:
+Seven smoke suites run against the real vendor sandboxes:
 
 ```bash
 npm run auth:smoke            # sign-in, nonce replay, session lifetime
 npm run profiles:smoke        # username claims and reservations
 npm run wallets:smoke         # Fystack provisioning, withdrawals
 npm run ramp:smoke            # KYC gate, quote, order, verify, wallet linking (28 checks)
+npm run offramp:smoke         # payout quote, order, XDR, corridor refusals (15 checks)
 npm run db:smoke              # migrations, idempotency, repositories
 npm run smoke:integrations    # raw vendor connectivity and signing
 npm run typecheck
@@ -93,10 +124,16 @@ against the vendor's documented status values and have never observed a real one
 funded testnet account with a USDC trustline and one real payment; until then, treat the settlement
 path as unverified.
 
+**Unproven end to end: the paid leg of an off-ramp.** Same gap as the on-ramp and for the same
+reason: quote, order and the signable XDR are verified live, but no USDC has ever been sent, so
+`payment_received → completed` on a payout has never been observed either.
+
+**Unavailable in sandbox: the bank list.** `GET /ramp/banks` is implemented and its failure is
+mapped, but Gaian's sandbox answers `502` for it. Until production credentials are in play, a client
+has to be told the bank BIN rather than discover it.
+
 **Not built:**
 
-- Off-ramp: USDC on Stellar out to a local bank account (`quoteDirect` plus a transfer). The only
-  major product surface that does not exist yet.
 - Sweeps, policy engines, and an approval flow for withdrawals that Fystack holds for review — the
   status is readable, but nothing here approves one.
 - Vendor webhook ingestion. `provider_events` and its idempotent insert exist and are smoke-tested,
@@ -114,6 +151,8 @@ path as unverified.
   is on-ramping because they have no crypto.
 - `ramp_users.gaian_user_id` is deliberately not unique: one person can hold several linked
   addresses, each with its own local row, sharing one vendor identity and one KYC.
+- The vendor's floor is denominated in USD, not local currency: a 1 PHP payout is refused with
+  "Amount must be greater than $0.7". Small-amount validation belongs to the client.
 
 ## Repository layout
 
