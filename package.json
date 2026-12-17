@@ -6,17 +6,17 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "smoke:integrations": "node --env-file=.env scripts/integrations_smoke.ts",
-    "smoke:gaian": "node --env-file=.env scripts/gaian_smoke.mjs",
-    "db:migrate": "node --env-file=.env scripts/db_migrate.ts",
-    "db:smoke": "node --env-file=.env scripts/db_smoke.ts",
-    "dev": "node --env-file=.env --watch src/server.ts",
-    "start": "node --env-file=.env src/server.ts",
-    "auth:smoke": "node --env-file=.env scripts/auth_smoke.ts",
-    "wallets:smoke": "node --env-file=.env scripts/wallets_smoke.ts",
-    "profiles:smoke": "node --env-file=.env scripts/profiles_smoke.ts",
-    "ramp:smoke": "node --env-file=.env scripts/ramp_smoke.ts",
-    "offramp:smoke": "node --env-file=.env scripts/offramp_smoke.ts"
+    "smoke:integrations": "node --env-file-if-exists=.env scripts/integrations_smoke.ts",
+    "smoke:gaian": "node --env-file-if-exists=.env scripts/gaian_smoke.mjs",
+    "db:migrate": "node --env-file-if-exists=.env scripts/db_migrate.ts",
+    "db:smoke": "node --env-file-if-exists=.env scripts/db_smoke.ts",
+    "dev": "node --env-file-if-exists=.env --watch src/server.ts",
+    "start": "node --env-file-if-exists=.env src/server.ts",
+    "auth:smoke": "node --env-file-if-exists=.env scripts/auth_smoke.ts",
+    "wallets:smoke": "node --env-file-if-exists=.env scripts/wallets_smoke.ts",
+    "profiles:smoke": "node --env-file-if-exists=.env scripts/profiles_smoke.ts",
+    "ramp:smoke": "node --env-file-if-exists=.env scripts/ramp_smoke.ts",
+    "offramp:smoke": "node --env-file-if-exists=.env scripts/offramp_smoke.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
