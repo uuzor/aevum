@@ -1,0 +1,377 @@
+// End-to-end check of the database layer against the real Neon instance.
+// Creates one throwaway profile and deletes it again (CASCADE cleans the rest).
+// Run: node --env-file=.env scripts/db_smoke.ts
+import { randomUUID } from 'node:crypto'
+import {
+  IdempotencyConflictError,
+  connect,
+  consumeNonce,
+  createNonce,
+  createRampOrderIdempotent,
+  createSession,
+  createWalletIdempotent,
+  createWithdrawalIdempotent,
+  findLiveSession,
+  findRampOrderForOwner,
+  findRampUserForOwner,
+  findWalletForOwner,
+  hashRequest,
+  isCheckViolation,
+  isUniqueViolation,
+  listInflightWithdrawals,
+  markProviderEventProcessed,
+  recordProviderEvent,
+  revokeSession,
+  updateProfile,
+  updateRampOrderStatus,
+  updateRampUserKyc,
+  updateWithdrawalFromProvider,
+  upsertProfile,
+  upsertRampUser,
+  type Database,
+} from '../src/db/index.ts'
+
+const runId = randomUUID().slice(0, 8)
+const address = `SMOKE_${runId}`
+const walletAddress = `GSMOKE${runId}`
+
+let failures = 0
+
+function pass(name: string, detail?: unknown): void {
+  console.log(`PASS ${name}`)
+  if (detail !== undefined) console.log(`     ${JSON.stringify(detail).slice(0, 260)}`)
+}
+
+function fail(name: string, error: unknown): void {
+  failures += 1
+  const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+  console.log(`FAIL ${name}\n     ${message}`)
+}
+
+async function check(name: string, fn: () => unknown): Promise<void> {
+  try {
+    pass(name, await fn())
+  } catch (error) {
+    fail(name, error)
+  }
+}
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message)
+}
+
+/** Strips NUMERIC's scale padding: "0.968804500000000000" -> "0.9688045". */
+function trimScale(value: string): string {
+  return value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value
+}
+
+async function expectFailure(
+  name: string,
+  fn: () => Promise<unknown>,
+  predicate: (error: unknown) => boolean,
+): Promise<void> {
+  try {
+    await fn()
+    fail(name, new Error('expected the database to reject this, but it was accepted'))
+  } catch (error) {
+    if (predicate(error)) pass(name)
+    else fail(name, error)
+  }
+}
+
+async function cleanup(db: Database): Promise<void> {
+  await db.query('DELETE FROM sessions WHERE address = $1', [address])
+  await db.query('DELETE FROM auth_nonces WHERE address = $1', [address])
+  await db.query('DELETE FROM provider_events WHERE event_id LIKE $1', [`smoke-${runId}%`])
+  await db.query('DELETE FROM profiles WHERE address = $1', [address])
+}
+
+const db = connect()
+
+try {
+  await check('schema has every table', async () => {
+    const expected = [
+      'auth_nonces',
+      'profiles',
+      'provider_events',
+      'ramp_orders',
+      'ramp_users',
+      'schema_migrations',
+      'sessions',
+      'wallets',
+      'withdrawals',
+    ]
+    const rows = await db.query<{ table_name: string }>(
+      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`,
+    )
+    const found = rows.map((row) => row.table_name)
+    const missing = expected.filter((name) => !found.includes(name))
+    assert(missing.length === 0, `missing tables: ${missing.join(', ')}`)
+    return { tables: found.length }
+  })
+
+  const profile = await upsertProfile(db, address)
+  const replayProfile = await upsertProfile(db, address)
+
+  await check('profiles upsert is repeatable', () => {
+    assert(replayProfile.address === profile.address, 'address changed on upsert')
+    return { address: profile.address, kind: profile.kind }
+  })
+
+  await check('updated_at trigger fires on update', async () => {
+    const before = await upsertProfile(db, address)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    const after = await updateProfile(db, address, { username: `smoke_${runId}` })
+    assert(after !== null, 'profile disappeared')
+    assert(
+      after.updated_at.getTime() > before.updated_at.getTime(),
+      `updated_at did not advance (${before.updated_at.toISOString()} -> ${after.updated_at.toISOString()})`,
+    )
+    return { username: after.username, updatedAt: after.updated_at.toISOString() }
+  })
+
+  const walletRequest = { ownerAddress: address, fystackWalletId: randomUUID(), address: walletAddress, label: 'treasury' }
+  const walletHash = hashRequest(walletRequest)
+  const wallet = await createWalletIdempotent(db, {
+    ...walletRequest,
+    referenceId: `prov-${runId}`,
+    requestHash: walletHash,
+    status: 'ready',
+  })
+
+  await check('wallet creation replays on the same key and body', async () => {
+    const again = await createWalletIdempotent(db, {
+      ...walletRequest,
+      referenceId: `prov-${runId}`,
+      requestHash: walletHash,
+      status: 'ready',
+    })
+    assert(again.replayed, 'second call was not reported as a replay')
+    assert(again.record.id === wallet.record.id, 'replay produced a different wallet')
+    return { walletId: again.record.id, replayed: again.replayed }
+  })
+
+  await expectFailure(
+    'same key with a different body is rejected',
+    () =>
+      createWalletIdempotent(db, {
+        ...walletRequest,
+        label: 'someone-elses-label',
+        referenceId: `prov-${runId}`,
+        requestHash: hashRequest({ ...walletRequest, label: 'someone-elses-label' }),
+      }),
+    (error) => error instanceof IdempotencyConflictError,
+  )
+
+  await check('wallet is scoped to its owner', async () => {
+    const own = await findWalletForOwner(db, wallet.record.id, address)
+    const foreign = await findWalletForOwner(db, wallet.record.id, 'SOMEONE_ELSE')
+    assert(own !== null, 'owner cannot read their own wallet')
+    assert(foreign === null, 'wallet leaked across owners')
+    return { own: own.id, foreign: foreign === null ? 'not found' : 'LEAKED' }
+  })
+
+  const withdrawalRequest = {
+    ownerAddress: address,
+    walletId: wallet.record.id,
+    fystackId: `w-${runId}`,
+    amount: '0.9688045',
+    assetId: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b',
+    assetSymbol: 'USDC',
+    recipientAddress: 'GCE3JK7N6WXBDEHGL3NCNPWAW7CWKFTZRIBQG4BFPHXAS6WIST2PWRUD',
+  }
+  const withdrawal = await createWithdrawalIdempotent(db, {
+    ...withdrawalRequest,
+    status: 'PENDING_APPROVAL',
+    autoApproved: true,
+    policyBypassed: true,
+    referenceId: `wd-${runId}`,
+    requestHash: hashRequest(withdrawalRequest),
+  })
+
+  await check('policy bypass flags and decimal amount survive the round trip', () => {
+    assert(withdrawal.record.policy_bypassed, 'policy_bypassed was lost')
+    // NUMERIC(38,18) normalises scale, so the stored string is padded to 18
+    // decimals. The value is unchanged; only a string comparison would differ.
+    assert(
+      trimScale(withdrawal.record.amount) === '0.9688045',
+      `amount drifted: ${withdrawal.record.amount}`,
+    )
+    return {
+      stored: withdrawal.record.amount,
+      policyBypassed: withdrawal.record.policy_bypassed,
+      status: withdrawal.record.status,
+    }
+  })
+
+  await check('reconciler keeps tx_hash when a later poll has none', async () => {
+    await updateWithdrawalFromProvider(db, { fystackId: `w-${runId}`, status: 'EXECUTED' })
+    const withHash = await updateWithdrawalFromProvider(db, {
+      fystackId: `w-${runId}`,
+      status: 'SUCCESS',
+      txHash: 'd229869a4b6c1f0e',
+    })
+    const withoutHash = await updateWithdrawalFromProvider(db, { fystackId: `w-${runId}`, status: 'SUCCESS' })
+    assert(withHash?.tx_hash === 'd229869a4b6c1f0e', 'tx_hash was not stored')
+    assert(withoutHash?.tx_hash === 'd229869a4b6c1f0e', 'tx_hash was wiped by a hashless update')
+    assert(withoutHash?.status === 'SUCCESS', 'status did not update')
+    return { status: withoutHash.status, txHash: withoutHash.tx_hash }
+  })
+
+  await check('large NUMERIC keeps full precision', async () => {
+    const exact = '12345678901234567890.123456789012345678'
+    const row = await createWithdrawalIdempotent(db, {
+      ...withdrawalRequest,
+      fystackId: `w-prec-${runId}`,
+      amount: exact,
+      referenceId: `wd-prec-${runId}`,
+      requestHash: hashRequest({ amount: exact }),
+      status: 'PENDING_APPROVAL',
+    })
+    assert(row.record.amount === exact, `precision lost: ${row.record.amount}`)
+    return { stored: row.record.amount }
+  })
+
+  await check('inflight query returns only unfinished withdrawals', async () => {
+    const inflight = await listInflightWithdrawals(db, 500)
+    const ids = inflight.map((row) => row.fystack_id)
+    assert(ids.includes(`w-prec-${runId}`), 'pending withdrawal missing from inflight set')
+    assert(!ids.includes(`w-${runId}`), 'settled withdrawal leaked into inflight set')
+    return { inflight: inflight.length }
+  })
+
+  await check('ramp user and order round trip', async () => {
+    const rampUser = await upsertRampUser(db, {
+      ownerAddress: address,
+      gaianUserId: `gaian-${runId}`,
+      kycStatus: 'APPROVED',
+    })
+    const order = await createRampOrderIdempotent(db, {
+      ownerAddress: address,
+      gaianOrderId: `order-${runId}`,
+      quoteId: `quote-${runId}`,
+      status: 'awaiting_deposit',
+      statusLabel: 'awaiting_deposit',
+      fiatAmount: '20000',
+      fiatCurrency: 'VND',
+      settlementAmount: '0.9688045',
+      settlementCurrency: 'USDC',
+      depositAddress: 'GCE3JK7N6WXBDEHGL3NCNPWAW7CWKFTZRIBQG4BFPHXAS6WIST2PWRUD',
+      memo: '0c7b7714502e',
+      referenceId: `ro-${runId}`,
+      requestHash: hashRequest({ quoteId: `quote-${runId}` }),
+    })
+    await updateRampOrderStatus(db, { gaianOrderId: `order-${runId}`, status: 'completed', txHash: 'tx-1' })
+    const reread = await findRampOrderForOwner(db, order.record.id, address)
+    const owner = await findRampUserForOwner(db, address)
+    await updateRampUserKyc(db, { ownerAddress: address, kycStatus: 'APPROVED' })
+    assert(reread !== null, 'ramp order not found for its owner')
+    assert(owner !== null, 'ramp user not found for its owner')
+    assert(reread.status === 'completed', 'ramp order status did not update')
+    assert(reread.memo === '0c7b7714502e', 'ramp memo was lost')
+    assert(owner.kyc_status === 'APPROVED', 'kyc status wrong')
+    return { status: reread.status, memo: reread.memo, fiat: `${reread.fiat_amount} ${reread.fiat_currency}` }
+  })
+
+  await check('sessions revoke and nonces are single use', async () => {
+    const session = await createSession(db, {
+      id: randomUUID(),
+      address,
+      expiresAt: new Date(Date.now() + 60_000),
+    })
+    const live = await findLiveSession(db, session.id)
+    await revokeSession(db, session.id)
+    const afterRevoke = await findLiveSession(db, session.id)
+
+    await createNonce(db, {
+      address,
+      nonce: `n-${runId}`,
+      expiresAt: new Date(Date.now() + 60_000),
+      message: `smoke sign-in message for ${address}`,
+      purpose: 'sign-in',
+    })
+    const consumed = await consumeNonce(db, { address, nonce: `n-${runId}` })
+    const replayed = await consumeNonce(db, { address, nonce: `n-${runId}` })
+
+    assert(live !== null, 'fresh session not found')
+    assert(afterRevoke === null, 'revoked session still accepted')
+    assert(consumed !== null, 'nonce was not consumable')
+    assert(replayed === null, 'nonce was consumed twice')
+    return { sessionRevoked: afterRevoke === null, nonceSingleUse: replayed === null }
+  })
+
+  await check('provider events deduplicate on replay', async () => {
+    const first = await recordProviderEvent(db, {
+      provider: 'fystack',
+      eventId: `smoke-${runId}-evt`,
+      eventType: 'withdrawal.completed',
+      payload: { id: `w-${runId}` },
+    })
+    const second = await recordProviderEvent(db, {
+      provider: 'fystack',
+      eventId: `smoke-${runId}-evt`,
+      eventType: 'withdrawal.completed',
+      payload: { id: `w-${runId}` },
+    })
+    const processed = await markProviderEventProcessed(db, first.event.id)
+    assert(first.inserted, 'first delivery was not recorded')
+    assert(!second.inserted, 'replayed delivery was treated as new')
+    assert(second.event.id === first.event.id, 'replay produced a second event row')
+    assert(processed?.processed_at instanceof Date, 'processed_at not set')
+    return { inserted: first.inserted, replayInserted: second.inserted }
+  })
+
+  await expectFailure(
+    'zero-amount withdrawal is rejected',
+    () =>
+      createWithdrawalIdempotent(db, {
+        ...withdrawalRequest,
+        fystackId: `w-zero-${runId}`,
+        amount: '0',
+        referenceId: `wd-zero-${runId}`,
+        requestHash: hashRequest({ amount: '0' }),
+        status: 'PENDING_APPROVAL',
+      }),
+    (error) => isCheckViolation(error, 'withdrawals_amount_positive'),
+  )
+
+  await expectFailure(
+    'a second wallet cannot claim the same chain address',
+    () =>
+      createWalletIdempotent(db, {
+        ...walletRequest,
+        fystackWalletId: randomUUID(),
+        referenceId: `prov-dup-${runId}`,
+        requestHash: hashRequest({ dup: true }),
+      }),
+    (error) => isUniqueViolation(error, 'wallets_chain_address_key'),
+  )
+
+  await expectFailure(
+    'username charset is enforced',
+    () => updateProfile(db, address, { username: 'Bad Name!' }),
+    (error) => isCheckViolation(error, 'profiles_username_format'),
+  )
+
+  await cleanup(db)
+
+  await check('cleanup cascaded from profiles', async () => {
+    const rows = await db.query<{ wallets: string; withdrawals: string; orders: string }>(
+      `SELECT
+         (SELECT count(*) FROM wallets      WHERE owner_address = $1)::text AS wallets,
+         (SELECT count(*) FROM withdrawals  WHERE owner_address = $1)::text AS withdrawals,
+         (SELECT count(*) FROM ramp_orders  WHERE owner_address = $1)::text AS orders`,
+      [address],
+    )
+    const counts = rows[0]!
+    assert(counts.wallets === '0', `${counts.wallets} wallet rows survived cleanup`)
+    assert(counts.withdrawals === '0', `${counts.withdrawals} withdrawal rows survived cleanup`)
+    assert(counts.orders === '0', `${counts.orders} ramp order rows survived cleanup`)
+    return counts
+  })
+} finally {
+  await db.close()
+}
+
+console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} check(s) failed`}`)
+process.exit(failures === 0 ? 0 : 1)

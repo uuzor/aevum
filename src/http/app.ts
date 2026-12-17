@@ -1,0 +1,93 @@
+import cors from '@fastify/cors'
+import Fastify from 'fastify'
+import type { FastifyError, FastifyInstance } from 'fastify'
+import { AuthError } from '../auth/errors.ts'
+import { IdempotencyConflictError } from '../db/errors.ts'
+import { WalletError } from '../wallets/errors.ts'
+import { defaultHttpConfig } from './config.ts'
+import type { AppDependencies } from './deps.ts'
+import { AppError } from './errors.ts'
+import { registerAuthRoutes } from './routes/auth.ts'
+import { registerHealthRoutes } from './routes/health.ts'
+import { registerProfileRoutes } from './routes/profiles.ts'
+import { registerRampRoutes } from './routes/ramp.ts'
+import { registerWalletRoutes } from './routes/wallets.ts'
+
+export function buildApp(deps: AppDependencies): FastifyInstance {
+  const http = deps.http ?? defaultHttpConfig()
+  const app = Fastify({
+    logger: deps.logger ?? false,
+    // Fastify types trustProxy as string | boolean but hands it straight to
+    // `proxy-addr`, which also accepts a hop count. Numbers work at runtime.
+    trustProxy: http.trustProxy as string | boolean,
+    bodyLimit: 64 * 1024,
+  })
+
+  // An empty allowlist disables cross-origin access entirely rather than
+  // falling back to a wildcard, which would let any site call a payments API.
+  void app.register(cors, {
+    origin: http.corsOrigins.length === 0 ? false : http.corsOrigins,
+    methods: ['GET', 'POST', 'PUT', 'OPTIONS'],
+    allowedHeaders: ['authorization', 'content-type', 'idempotency-key'],
+    credentials: false,
+    maxAge: 600,
+    optionsSuccessStatus: 204,
+  })
+
+  app.setErrorHandler((error: FastifyError, request, reply) => {
+    if (error instanceof AppError) {
+      return reply.status(error.status).send({
+        error: {
+          code: error.code,
+          message: error.message,
+          ...(error.details === undefined ? {} : { details: error.details }),
+        },
+      })
+    }
+
+    if (error instanceof AuthError) {
+      return reply.status(error.status).send({ error: { code: error.code, message: error.message } })
+    }
+
+    if (error instanceof WalletError) {
+      return reply.status(error.status).send({ error: { code: error.code, message: error.message } })
+    }
+
+    // Raised by the repository layer when a key is replayed with a different
+    // body. Mapped here once so no route has to remember to translate it.
+    if (error instanceof IdempotencyConflictError) {
+      return reply.status(409).send({
+        error: {
+          code: 'IDEMPOTENCY_KEY_REUSED',
+          message: 'Idempotency-Key was reused with a different request body',
+          details: { referenceId: error.referenceId },
+        },
+      })
+    }
+
+    // Malformed JSON and oversized bodies arrive here with a 4xx status.
+    if (error.statusCode !== undefined && error.statusCode < 500) {
+      return reply.status(error.statusCode).send({
+        error: { code: 'BAD_REQUEST', message: 'malformed request' },
+      })
+    }
+
+    // Vendor and driver messages can carry internal detail; they are logged, never returned.
+    request.log.error({ err: error }, 'unhandled request error')
+    return reply.status(500).send({ error: { code: 'INTERNAL_ERROR', message: 'internal error' } })
+  })
+
+  app.setNotFoundHandler((request, reply) => {
+    return reply.status(404).send({
+      error: { code: 'NOT_FOUND', message: `no route for ${request.method} ${request.url}` },
+    })
+  })
+
+  registerHealthRoutes(app, deps)
+  registerAuthRoutes(app, deps)
+  registerProfileRoutes(app, deps)
+  registerRampRoutes(app, deps)
+  registerWalletRoutes(app, deps)
+
+  return app
+}

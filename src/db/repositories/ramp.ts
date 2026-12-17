@@ -1,0 +1,199 @@
+import type { Queryable } from '../client.ts'
+import { isUniqueViolation } from '../errors.ts'
+import type { RampOrderRow, RampQuoteRow, RampUserRow } from '../types.ts'
+import { replayOrConflict, type Replay } from './idempotency.ts'
+
+/**
+ * One Gaian user per address — the vendor enforces the same rule, and
+ * `owner_address UNIQUE` is what makes the route naturally idempotent.
+ */
+export async function upsertRampUser(
+  db: Queryable,
+  input: { ownerAddress: string; gaianUserId: string; kycStatus?: string },
+): Promise<RampUserRow> {
+  const rows = await db.query<RampUserRow>(
+    `INSERT INTO ramp_users (owner_address, gaian_user_id, kyc_status)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (owner_address) DO UPDATE
+       SET gaian_user_id = EXCLUDED.gaian_user_id,
+           kyc_status = EXCLUDED.kyc_status
+     RETURNING *`,
+    [input.ownerAddress, input.gaianUserId, input.kycStatus ?? 'NOT_STARTED'],
+  )
+  return rows[0]!
+}
+
+export async function findRampUserForOwner(
+  db: Queryable,
+  ownerAddress: string,
+): Promise<RampUserRow | null> {
+  return db.one<RampUserRow>('SELECT * FROM ramp_users WHERE owner_address = $1', [ownerAddress])
+}
+
+export async function findRampUserById(
+  db: Queryable,
+  id: string,
+  ownerAddress: string,
+): Promise<RampUserRow | null> {
+  return db.one<RampUserRow>('SELECT * FROM ramp_users WHERE id = $1 AND owner_address = $2', [
+    id,
+    ownerAddress,
+  ])
+}
+
+export async function updateRampUserKyc(
+  db: Queryable,
+  input: { ownerAddress: string; kycStatus: string },
+): Promise<RampUserRow | null> {
+  const rows = await db.query<RampUserRow>(
+    'UPDATE ramp_users SET kyc_status = $2 WHERE owner_address = $1 RETURNING *',
+    [input.ownerAddress, input.kycStatus],
+  )
+  return rows[0] ?? null
+}
+
+export interface CreateRampOrderInput {
+  ownerAddress: string
+  gaianOrderId: string
+  quoteId: string
+  status: string
+  fiatAmount: string
+  fiatCurrency: string
+  settlementAmount: string
+  settlementCurrency: string
+  depositAddress: string
+  referenceId: string
+  requestHash: string
+  statusLabel?: string | null
+  memo?: string | null
+  encodedTransaction?: string | null
+  expiresAt?: Date | null
+}
+
+export async function findRampOrderByReference(
+  db: Queryable,
+  ownerAddress: string,
+  referenceId: string,
+): Promise<RampOrderRow | null> {
+  return db.one<RampOrderRow>(
+    'SELECT * FROM ramp_orders WHERE owner_address = $1 AND reference_id = $2',
+    [ownerAddress, referenceId],
+  )
+}
+
+export async function createRampOrderIdempotent(
+  db: Queryable,
+  input: CreateRampOrderInput,
+): Promise<Replay<RampOrderRow>> {
+  const existing = await findRampOrderByReference(db, input.ownerAddress, input.referenceId)
+  if (existing !== null) return replayOrConflict(existing, input.requestHash, input.referenceId)
+
+  try {
+    const rows = await db.query<RampOrderRow>(
+      `INSERT INTO ramp_orders
+         (owner_address, gaian_order_id, quote_id, status, status_label, fiat_amount, fiat_currency,
+          settlement_amount, settlement_currency, deposit_address, memo, encoded_transaction,
+          expires_at, reference_id, request_hash)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+       RETURNING *`,
+      [
+        input.ownerAddress,
+        input.gaianOrderId,
+        input.quoteId,
+        input.status,
+        input.statusLabel ?? null,
+        input.fiatAmount,
+        input.fiatCurrency,
+        input.settlementAmount,
+        input.settlementCurrency,
+        input.depositAddress,
+        input.memo ?? null,
+        input.encodedTransaction ?? null,
+        input.expiresAt ?? null,
+        input.referenceId,
+        input.requestHash,
+      ],
+    )
+    return { record: rows[0]!, replayed: false }
+  } catch (error) {
+    if (!isUniqueViolation(error, 'ramp_orders_owner_reference_key')) throw error
+    const raced = await findRampOrderByReference(db, input.ownerAddress, input.referenceId)
+    if (raced === null) throw error
+    return replayOrConflict(raced, input.requestHash, input.referenceId)
+  }
+}
+
+export async function findRampOrderForOwner(
+  db: Queryable,
+  id: string,
+  ownerAddress: string,
+): Promise<RampOrderRow | null> {
+  return db.one<RampOrderRow>('SELECT * FROM ramp_orders WHERE id = $1 AND owner_address = $2', [
+    id,
+    ownerAddress,
+  ])
+}
+
+/** Gaian is authoritative; this caches the last observed state for the UI. */
+export async function updateRampOrderStatus(
+  db: Queryable,
+  input: { gaianOrderId: string; status: string; statusLabel?: string | null; txHash?: string | null },
+): Promise<RampOrderRow | null> {
+  const rows = await db.query<RampOrderRow>(
+    `UPDATE ramp_orders
+        SET status = $2,
+            status_label = COALESCE($3, status_label),
+            tx_hash = COALESCE($4, tx_hash)
+      WHERE gaian_order_id = $1
+      RETURNING *`,
+    [input.gaianOrderId, input.status, input.statusLabel ?? null, input.txHash ?? null],
+  )
+  return rows[0] ?? null
+}
+
+export interface CreateRampQuoteInput {
+  ownerAddress: string
+  quoteId: string
+  fiatAmount: string
+  fiatCurrency: string
+  settlementAmount: string
+  settlementCurrency: string
+  exchangeRate: string
+  expiresAt: Date
+}
+
+export async function createRampQuote(
+  db: Queryable,
+  input: CreateRampQuoteInput,
+): Promise<RampQuoteRow> {
+  const rows = await db.query<RampQuoteRow>(
+    `INSERT INTO ramp_quotes
+       (owner_address, quote_id, fiat_amount, fiat_currency, settlement_amount,
+        settlement_currency, exchange_rate, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING *`,
+    [
+      input.ownerAddress,
+      input.quoteId,
+      input.fiatAmount,
+      input.fiatCurrency,
+      input.settlementAmount,
+      input.settlementCurrency,
+      input.exchangeRate,
+      input.expiresAt,
+    ],
+  )
+  return rows[0]!
+}
+
+/** Scoped by owner: a quote id is not a capability, so it cannot be spent by anyone else. */
+export async function findRampQuote(
+  db: Queryable,
+  quoteId: string,
+  ownerAddress: string,
+): Promise<RampQuoteRow | null> {
+  return db.one<RampQuoteRow>(
+    'SELECT * FROM ramp_quotes WHERE quote_id = $1 AND owner_address = $2',
+    [quoteId, ownerAddress],
+  )
+}

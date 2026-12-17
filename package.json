@@ -1,0 +1,33 @@
+{
+  "name": "aevum",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-custodial, agent-native stablecoin payment and treasury rails on Stellar",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "smoke:integrations": "node --env-file=.env scripts/integrations_smoke.ts",
+    "smoke:gaian": "node --env-file=.env scripts/gaian_smoke.mjs",
+    "db:migrate": "node --env-file=.env scripts/db_migrate.ts",
+    "db:smoke": "node --env-file=.env scripts/db_smoke.ts",
+    "dev": "node --env-file=.env --watch src/server.ts",
+    "start": "node --env-file=.env src/server.ts",
+    "auth:smoke": "node --env-file=.env scripts/auth_smoke.ts",
+    "wallets:smoke": "node --env-file=.env scripts/wallets_smoke.ts",
+    "profiles:smoke": "node --env-file=.env scripts/profiles_smoke.ts",
+    "ramp:smoke": "node --env-file=.env scripts/ramp_smoke.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@gaian-network/sdk": "^2.0.0",
+    "@stellar/stellar-sdk": "^17.5.0",
+    "fastify": "^5.12.10",
+    "jose": "^6.3.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,121 @@
+/**
+ * Row shapes as they come back from `pg`. NUMERIC is returned as a string on
+ * purpose — parsing money into a JS number would lose precision before it ever
+ * reaches the ledger.
+ */
+export interface ProfileRow {
+  address: string
+  username: string | null
+  avatar_url: string | null
+  kind: 'human' | 'agent'
+  created_at: Date
+  updated_at: Date
+}
+
+export interface WalletRow {
+  id: string
+  owner_address: string
+  /** Null until Fystack confirms creation. */
+  fystack_wallet_id: string | null
+  /** Null while the wallet is pending: the address does not exist on-chain yet. */
+  address: string | null
+  chain: string
+  label: string | null
+  wallet_type: 'mpc' | 'hd_mpc' | 'standard'
+  status: 'pending' | 'ready' | 'failed'
+  reference_id: string
+  request_hash: string
+  created_at: Date
+  updated_at: Date
+}
+
+export interface RampUserRow {
+  id: string
+  owner_address: string
+  gaian_user_id: string
+  kyc_status: string
+  created_at: Date
+  updated_at: Date
+}
+
+export interface RampQuoteRow {
+  id: string
+  owner_address: string
+  quote_id: string
+  fiat_amount: string
+  fiat_currency: string
+  settlement_amount: string
+  settlement_currency: string
+  exchange_rate: string
+  expires_at: Date
+  created_at: Date
+}
+
+export interface RampOrderRow {
+  id: string
+  owner_address: string
+  gaian_order_id: string
+  quote_id: string
+  status: string
+  status_label: string | null
+  fiat_amount: string
+  fiat_currency: string
+  settlement_amount: string
+  settlement_currency: string
+  deposit_address: string
+  memo: string | null
+  encoded_transaction: string | null
+  expires_at: Date | null
+  tx_hash: string | null
+  reference_id: string
+  request_hash: string
+  created_at: Date
+  updated_at: Date
+}
+
+export interface WithdrawalRow {
+  id: string
+  owner_address: string
+  wallet_id: string
+  /** Null until the provider accepts the withdrawal. */
+  fystack_id: string | null
+  status: string
+  amount: string
+  asset_id: string
+  asset_symbol: string | null
+  recipient_address: string
+  auto_approved: boolean
+  policy_bypassed: boolean
+  tx_hash: string | null
+  error_reason: string | null
+  reference_id: string
+  request_hash: string
+  created_at: Date
+  updated_at: Date
+}
+
+export interface SessionRow {
+  id: string
+  address: string
+  created_at: Date
+  expires_at: Date
+  revoked_at: Date | null
+}
+
+export interface AuthNonceRow {
+  address: string
+  nonce: string
+  expires_at: Date
+  message: string
+  purpose: string
+}
+
+export interface ProviderEventRow {
+  id: string
+  provider: 'fystack' | 'gaian'
+  event_id: string
+  event_type: string
+  payload: unknown
+  received_at: Date
+  processed_at: Date | null
+}

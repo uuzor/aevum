@@ -1,0 +1,433 @@
+import type { AuthService } from '../auth/service.ts'
+import type { Database } from '../db/client.ts'
+import { hashRequest } from '../db/errors.ts'
+import { replayOrConflict } from '../db/repositories/idempotency.ts'
+import {
+  createRampOrderIdempotent,
+  createRampQuote,
+  findRampOrderByReference,
+  findRampOrderForOwner,
+  findRampQuote,
+  findRampUserById,
+  findRampUserForOwner,
+  updateRampOrderStatus,
+  updateRampUserKyc,
+  upsertRampUser,
+} from '../db/repositories/ramp.ts'
+import { listWalletsForOwner } from '../db/repositories/wallets.ts'
+import type { RampOrderRow, RampUserRow } from '../db/types.ts'
+import { trimTrailingZeros } from '../db/values.ts'
+import { AppError } from '../http/errors.ts'
+import { IntegrationError } from '../integrations/errors.ts'
+import type { GaianClientApi } from '../integrations/gaian.ts'
+import {
+  DEFAULT_SETTLEMENT_CURRENCY,
+  KYC_REFRESH_MS,
+  ORDER_REFRESH_MS,
+  STELLAR_CHAIN_ID,
+  isKycTerminal,
+  isTerminalOrderStatus,
+  isUuid,
+  normalizeKycStatus,
+} from './values.ts'
+
+export interface RampUserView {
+  id: string
+  gaianUserId: string
+  kycStatus: string
+  kycApproved: boolean
+  updatedAt: string
+}
+
+export interface RampOrderView {
+  id: string
+  quoteId: string
+  /** The vendor's numeric order state, paired with the label it gives it. */
+  status: number
+  statusLabel: string | null
+  terminal: boolean
+  fiatAmount: string
+  fiatCurrency: string
+  settlementAmount: string
+  settlementCurrency: string
+  depositAddress: string
+  memo: string | null
+  /** Unsigned envelope for the payer to sign. Null only for rows predating storage. */
+  encodedTransaction: string | null
+  expiresAt: string | null
+  txHash: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface QuoteInput {
+  qrString: string
+  amount: number
+  chainId?: number
+  settlementCurrency?: string
+}
+
+export interface RampWalletLinkView {
+  address: string
+  isPrimary: boolean
+  /**
+   * Where an order actually pays from. Linking a wallet does not change it:
+   * Gaian keeps the first linked wallet primary for good, so this is reported
+   * next to the new wallet rather than left for the client to assume.
+   */
+  settlementAddress: string | null
+}
+
+export interface RampServiceDeps {
+  db: Database
+  gaian: GaianClientApi
+  auth: AuthService
+  kycCallbackUrl: string
+}
+
+export interface RampService {
+  ensureUser(ownerAddress: string): Promise<{ user: RampUserView; created: boolean }>
+  status(ownerAddress: string, id: string): Promise<RampUserView>
+  kycLink(ownerAddress: string, id: string): Promise<{ kycUrl: string; kycStatus: string }>
+  markets(ownerAddress: string, id: string): Promise<Record<string, unknown>>
+  linkWallet(
+    ownerAddress: string,
+    id: string,
+    proof: { address: string; nonce: string; signature: string },
+  ): Promise<RampWalletLinkView>
+  quote(ownerAddress: string, input: QuoteInput): Promise<Awaited<ReturnType<GaianClientApi['quote']>>>
+  placeOrder(
+    ownerAddress: string,
+    input: { quoteId: string },
+    idempotencyKey: string,
+  ): Promise<{ order: RampOrderView; replayed: boolean }>
+  verify(
+    ownerAddress: string,
+    id: string,
+    transactionHash: string,
+  ): Promise<{ verified: boolean; statusLabel: string; message: string; order: RampOrderView }>
+  order(ownerAddress: string, id: string): Promise<RampOrderView>
+}
+
+/**
+ * Gaian answers 403 for two unrelated refusals: KYC is not approved, and the
+ * payer's nationality is not accepted in the destination market. They look
+ * alike but the fix differs — resubmitting KYC never clears the second — so the
+ * vendor's wording is the only thing that separates them. That makes this a
+ * dependency on a vendor string, which is worth knowing before it breaks.
+ */
+const NATIONALITY_REFUSAL = /nationality|not permitted/i
+
+export function createRampService(deps: RampServiceDeps): RampService {
+  const { db, gaian } = deps
+
+  function toView(row: RampUserRow): RampUserView {
+    return {
+      id: row.id,
+      gaianUserId: row.gaian_user_id,
+      kycStatus: row.kyc_status,
+      kycApproved: row.kyc_status === 'APPROVED',
+      updatedAt: row.updated_at.toISOString(),
+    }
+  }
+
+  function toOrderView(row: RampOrderRow): RampOrderView {
+    const status = Number(row.status)
+    return {
+      id: row.id,
+      quoteId: row.quote_id,
+      status: Number.isFinite(status) ? status : -1,
+      statusLabel: row.status_label,
+      terminal: isTerminalOrderStatus(status),
+      fiatAmount: trimTrailingZeros(row.fiat_amount),
+      fiatCurrency: row.fiat_currency,
+      settlementAmount: trimTrailingZeros(row.settlement_amount),
+      settlementCurrency: row.settlement_currency,
+      depositAddress: row.deposit_address,
+      memo: row.memo,
+      encodedTransaction: row.encoded_transaction,
+      expiresAt: row.expires_at?.toISOString() ?? null,
+      txHash: row.tx_hash,
+      createdAt: row.created_at.toISOString(),
+      updatedAt: row.updated_at.toISOString(),
+    }
+  }
+
+  function notFound(): AppError {
+    return new AppError(404, 'RAMP_USER_NOT_FOUND', 'no ramp user with that id for this caller')
+  }
+
+  /**
+   * A 4xx from the vendor is a refusal of what the caller asked for, and its
+   * message is written for the payer — `Amount must be at least 10,000 VND` is
+   * the only explanation the client can give. A 5xx describes our own request
+   * and stays internal.
+   */
+  async function callVendor<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn()
+    } catch (error) {
+      if (!(error instanceof IntegrationError)) throw error
+      const message = error.message
+      if (error.httpStatus === 403) {
+        if (NATIONALITY_REFUSAL.test(message)) {
+          throw new AppError(403, 'PAYMENT_NOT_PERMITTED', message)
+        }
+        throw new AppError(403, 'KYC_REQUIRED', 'KYC must be approved before this operation')
+      }
+      if (error.httpStatus === 400) throw new AppError(400, 'VENDOR_REFUSED', message)
+      if (error.httpStatus === 409) throw new AppError(409, 'VENDOR_CONFLICT', message)
+      throw error
+    }
+  }
+
+  async function requireUser(ownerAddress: string, id: string): Promise<RampUserRow> {
+    if (!isUuid(id)) throw notFound()
+    const row = await findRampUserById(db, id, ownerAddress)
+    if (row === null) throw notFound()
+    return row
+  }
+
+  async function requireRampUser(ownerAddress: string): Promise<RampUserRow> {
+    const row = await findRampUserForOwner(db, ownerAddress)
+    if (row === null) {
+      throw new AppError(404, 'RAMP_USER_NOT_FOUND', 'create a ramp user before quoting')
+    }
+    return row
+  }
+
+  async function requireOrder(ownerAddress: string, id: string): Promise<RampOrderRow> {
+    const missing = (): AppError =>
+      new AppError(404, 'RAMP_ORDER_NOT_FOUND', 'no ramp order with that id for this caller')
+    if (!isUuid(id)) throw missing()
+    const row = await findRampOrderForOwner(db, id, ownerAddress)
+    if (row === null) throw missing()
+    return row
+  }
+
+  return {
+    /**
+     * One Gaian user per address, enforced by `ramp_users.owner_address UNIQUE`.
+     * Both paths converge on the same row: Gaian refuses to link one address to
+     * two users, so a racing caller adopts the user the address already has.
+     */
+    async ensureUser(ownerAddress) {
+      const existing = await findRampUserForOwner(db, ownerAddress)
+      if (existing !== null) return { user: toView(existing), created: false }
+
+      const { userId, kycStatus } = await gaian.ensureUserForWallet(ownerAddress)
+      const row = await upsertRampUser(db, {
+        ownerAddress,
+        gaianUserId: userId,
+        // A brand-new vendor user has no status yet; one recovered from a wallet
+        // we already know carries whatever that identity has passed.
+        ...(kycStatus === undefined ? {} : { kycStatus: normalizeKycStatus(kycStatus) }),
+      })
+      // `created` answers "did this call create the caller's ramp user", which is
+      // what the status code is read as. A second address on a known identity
+      // gets its own new row even though the vendor user already existed.
+      return { user: toView(row), created: true }
+    },
+
+    async status(ownerAddress, id) {
+      const row = await requireUser(ownerAddress, id)
+      if (isKycTerminal(row.kyc_status)) return toView(row)
+
+      // The vendor's own read lags its write, so a reading taken seconds ago is
+      // as good as a fresh one and costs nothing.
+      if (Date.now() - row.updated_at.getTime() < KYC_REFRESH_MS) return toView(row)
+
+      const user = await callVendor(() => gaian.getUser(row.gaian_user_id))
+      const updated = await updateRampUserKyc(db, {
+        ownerAddress,
+        kycStatus: normalizeKycStatus(user.kycStatus),
+      })
+      return toView(updated ?? row)
+    },
+
+    async kycLink(ownerAddress, id) {
+      const row = await requireUser(ownerAddress, id)
+      // Didit sessions are time-limited, so they are minted per request and
+      // never stored or returned by the status endpoint.
+      const { url } = await callVendor(() =>
+        gaian.generateKycLink({ userId: row.gaian_user_id, callbackUrl: deps.kycCallbackUrl }),
+      )
+      return { kycUrl: url, kycStatus: row.kyc_status }
+    },
+
+    async markets(ownerAddress, id) {
+      const row = await requireUser(ownerAddress, id)
+      return callVendor(() => gaian.getMarkets(row.gaian_user_id))
+    },
+
+    /**
+     * Adds a second Stellar address to the caller's Gaian identity, after making
+     * the caller prove they hold its key. Two refusals come before that proof:
+     *
+     * - An address we provisioned through Fystack cannot sign a transaction, so
+     *   attaching one would only produce orders nobody can pay.
+     * - An address already linked to a different Gaian user cannot be moved, and
+     *   Gaian answers `409 wallet address already registed` in a way that is easy
+     *   to mistake for a duplicate of our own, so it is checked first and named.
+     *
+     * What this does not do is move settlement. Gaian keeps the first wallet
+     * primary, so the response carries `settlementAddress` to say where orders
+     * will still pay from — a client that assumed otherwise would tell a user
+     * their money goes somewhere it does not.
+     */
+    async linkWallet(ownerAddress, id, proof) {
+      const row = await requireUser(ownerAddress, id)
+
+      const custodied = await listWalletsForOwner(db, ownerAddress)
+      if (custodied.some((wallet) => wallet.address === proof.address)) {
+        throw new AppError(
+          400,
+          'ADDRESS_NOT_SELF_CUSTODIED',
+          'that address is held by Fystack and cannot sign the deposit transaction',
+        )
+      }
+
+      await deps.auth.proveControl(
+        { address: proof.address, nonce: proof.nonce, signature: proof.signature },
+        'link-wallet',
+      )
+
+      const linkedTo = await callVendor(() => gaian.findUserByWallet(proof.address))
+      if (linkedTo !== null && linkedTo !== row.gaian_user_id) {
+        throw new AppError(
+          409,
+          'ADDRESS_ALREADY_LINKED',
+          'that address is already linked to a different ramp identity',
+        )
+      }
+      if (linkedTo === null) {
+        await callVendor(() => gaian.linkWallet({ userId: row.gaian_user_id, address: proof.address }))
+      }
+
+      const wallets = await callVendor(() => gaian.listWallets(row.gaian_user_id))
+      const primary = wallets.find((wallet) => wallet.isPrimary)
+      return {
+        address: proof.address,
+        isPrimary: wallets.some((wallet) => wallet.address === proof.address && wallet.isPrimary),
+        settlementAddress: primary?.address ?? null,
+      }
+    },
+
+    /**
+     * The user id comes from our row, never from the body: a caller who could
+     * name another user would be quoting against someone else's KYC and limits.
+     * The quote is stored because it is the only record of the fiat side, and
+     * because the order route must be able to prove the quote is the caller's.
+     */
+    async quote(ownerAddress, input) {
+      const user = await requireRampUser(ownerAddress)
+      const quote = await callVendor(() =>
+        gaian.quote({
+          userId: user.gaian_user_id,
+          qrString: input.qrString,
+          amount: input.amount,
+          chainId: input.chainId ?? STELLAR_CHAIN_ID,
+          settlementCurrency: input.settlementCurrency ?? DEFAULT_SETTLEMENT_CURRENCY,
+        }),
+      )
+
+      await createRampQuote(db, {
+        ownerAddress,
+        quoteId: quote.quoteId,
+        fiatAmount: quote.fiatAmount.toFixed(2),
+        fiatCurrency: quote.fiatCurrency,
+        settlementAmount: quote.settlementAmount,
+        settlementCurrency: quote.settlementCurrency,
+        exchangeRate: quote.exchangeRate,
+        expiresAt: new Date(quote.expiresAt),
+      })
+      return quote
+    },
+
+    async placeOrder(ownerAddress, input, idempotencyKey) {
+      const requestHash = hashRequest({ quoteId: input.quoteId })
+
+      // Checked before the vendor call, not after: placing an order has side
+      // effects and Gaian has no idempotency of its own, so a replay must never
+      // leave this process.
+      const existing = await findRampOrderByReference(db, ownerAddress, idempotencyKey)
+      if (existing !== null) {
+        return {
+          order: toOrderView(replayOrConflict(existing, requestHash, idempotencyKey).record),
+          replayed: true,
+        }
+      }
+
+      await requireRampUser(ownerAddress)
+
+      const quote = await findRampQuote(db, input.quoteId, ownerAddress)
+      if (quote === null) {
+        throw new AppError(404, 'RAMP_QUOTE_NOT_FOUND', 'no quote with that id for this caller')
+      }
+      if (quote.expires_at.getTime() <= Date.now()) {
+        throw new AppError(409, 'QUOTE_EXPIRED', 'the quote has expired; request a new one')
+      }
+
+      const placed = await callVendor(() => gaian.placeOrder(input.quoteId))
+
+      const { record, replayed } = await createRampOrderIdempotent(db, {
+        ownerAddress,
+        gaianOrderId: placed.orderId,
+        quoteId: input.quoteId,
+        status: String(placed.status),
+        statusLabel: placed.statusLabel,
+        fiatAmount: quote.fiat_amount,
+        fiatCurrency: quote.fiat_currency,
+        settlementAmount: placed.settlementAmount,
+        settlementCurrency: placed.settlementCurrency,
+        depositAddress: placed.depositAddress,
+        memo: placed.memo,
+        encodedTransaction: placed.encodedTransaction,
+        expiresAt: new Date(placed.expiresAt),
+        referenceId: idempotencyKey,
+        requestHash,
+      })
+      return { order: toOrderView(record), replayed }
+    },
+
+    /**
+     * Verification answers `200` even when it fails, so `verified` decides
+     * whether the hash is recorded; the refreshed status decides the order.
+     */
+    async verify(ownerAddress, id, transactionHash) {
+      const row = await requireOrder(ownerAddress, id)
+      const result = await callVendor(() =>
+        gaian.verifyOrder({ orderId: row.gaian_order_id, transactionHash }),
+      )
+      const status = await callVendor(() => gaian.getOrderStatus(row.gaian_order_id))
+
+      const updated = await updateRampOrderStatus(db, {
+        gaianOrderId: row.gaian_order_id,
+        status: String(status.status),
+        statusLabel: status.statusLabel,
+        txHash: result.verified ? transactionHash : null,
+      })
+
+      return {
+        verified: result.verified,
+        statusLabel: result.statusLabel,
+        message: result.message,
+        order: toOrderView(updated ?? row),
+      }
+    },
+
+    async order(ownerAddress, id) {
+      const row = await requireOrder(ownerAddress, id)
+      if (isTerminalOrderStatus(Number(row.status))) return toOrderView(row)
+      if (Date.now() - row.updated_at.getTime() < ORDER_REFRESH_MS) return toOrderView(row)
+
+      const status = await callVendor(() => gaian.getOrderStatus(row.gaian_order_id))
+      const updated = await updateRampOrderStatus(db, {
+        gaianOrderId: row.gaian_order_id,
+        status: String(status.status),
+        statusLabel: status.statusLabel,
+      })
+      return toOrderView(updated ?? row)
+    },
+  }
+}
