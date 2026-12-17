@@ -13,13 +13,20 @@ This repository is the backend. A Next.js frontend lives in [`web/`](web/).
 
 Every route below is implemented and verified against the live vendor sandboxes.
 
+Twenty-one routes, all under `/v1`. `:id` is always our own UUID, scoped to the caller.
+
 | Area | Routes | Notes |
 | - | - | - |
+| Health | `GET /health` | `503` when the database is unreachable |
 | Auth | `POST /auth/nonce`, `/auth/verify`, `/auth/refresh`, `/auth/logout`, `GET /me` | sign in by Stellar signature; no passwords |
-| Profiles | `GET`/`PATCH /profiles/:address`, `POST /profiles/username` | username claims are reserved and unique |
-| Wallets | `POST`/`GET /wallets`, `GET /wallets/:id`, `POST`/`GET /wallets/:id/withdrawals` | Fystack MPC wallets, gas-sponsored |
-| Ramp (on) | `POST /ramp/users`, `GET /ramp/users/:id`, `POST /ramp/users/:id/kyc-link`, `GET /ramp/users/:id/markets`, `POST /ramp/users/:id/wallet` | Gaian KYC, markets, linked addresses |
-| Ramp (orders) | `POST /ramp/quote`, `POST /ramp/orders`, `POST /ramp/orders/:id/verify`, `GET /ramp/orders/:id` | quote → order → sign → verify → status |
+| Profiles | `PUT /profiles/me`, `GET /profiles/:username` | usernames are reserved atomically; unclaimed reads `404` |
+| Ramp identity | `POST /ramp/users`, `GET /ramp/users/:id`, `POST /ramp/users/:id/kyc-link`, `GET /ramp/users/:id/markets`, `POST /ramp/users/:id/wallet` | Gaian KYC, open corridors, linked addresses |
+| Ramp orders | `POST /ramp/quote`, `POST /ramp/orders`, `POST /ramp/orders/:id/verify`, `GET /ramp/orders/:id` | quote → order → sign → verify → status |
+| Wallets | `POST /wallets/provision`, `GET /wallets`, `POST /wallets/:id/withdraw`, `GET /wallets/:id/withdrawals/:withdrawalId` | Fystack MPC; withdrawals may sit in `PENDING_APPROVAL` |
+
+`POST /wallets/provision`, `POST /wallets/:id/withdraw` and `POST /ramp/orders` require an
+`Idempotency-Key`: replaying it returns the original record with `200`, reusing it with a different
+body is `409 IDEMPOTENCY_KEY_REUSED`.
 
 ### The on-ramp, end to end
 
@@ -88,9 +95,13 @@ path as unverified.
 
 **Not built:**
 
-- Off-ramp (`quoteDirect` plus a bank transfer).
-- KYC re-attempts after a rejection.
-- Sweeps, policy engines, and the approval flow for withdrawals that Fystack holds for review.
+- Off-ramp: USDC on Stellar out to a local bank account (`quoteDirect` plus a transfer). The only
+  major product surface that does not exist yet.
+- Sweeps, policy engines, and an approval flow for withdrawals that Fystack holds for review — the
+  status is readable, but nothing here approves one.
+- Vendor webhook ingestion. `provider_events` and its idempotent insert exist and are smoke-tested,
+  but no route consumes them, because neither vendor pushes what this flow needs.
+- CI, and any deployment artifact.
 - Any frontend wiring. `web/` is the imported AevumPay UI: it builds, but it connects an EVM
   wallet and talks to contracts, not to this API. See [`web/README.md`](web/README.md) for the
   mapping between the two and what has to be replaced.

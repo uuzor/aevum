@@ -410,17 +410,6 @@ POST   /wallets/provision                  { label?, walletType? } -> 201 wallet
 GET    /wallets                            -> { wallets }
 POST   /wallets/:id/withdraw               { assetId, amount, recipientAddress } -> 202, 200 on replay
 GET    /wallets/:id/withdrawals/:wid       -> PENDING_APPROVAL | PROCESSING | SUCCESS | FAILED
-
-POST   /ramp/users                         -> gaian userId
-GET    /ramp/users/:id                     -> { kycStatus }
-POST   /ramp/users/:id/wallet              { address }
-POST   /ramp/users/:id/kyc-link            -> hosted KYC url
-GET    /ramp/users/:id/markets
-POST   /ramp/quote                         { qrString, amount, chainId, settlementCurrency }
-POST   /ramp/orders                        { quoteId }
-POST   /ramp/orders/:id/verify             { txHash }
-GET    /ramp/orders/:id
-GET    /health
 ```
 
 Every route that creates a money-moving or resource-creating record — `/wallets/provision`,
@@ -438,8 +427,8 @@ request body.
 the API key lives here. It is the one money-moving route that is not a mere record write, so it
 carries `Idempotency-Key`.
 
-Built so far: auth, `/me`, health, profiles, the whole ramp surface, and the four wallet routes. The status codes are part
-of the contract — `201` and `202` mean "accepted now", `200` means "you already asked for this".
+All twenty-one are built and covered by the smoke suites. The status codes are part of the
+contract — `201` and `202` mean "accepted now", `200` means "you already asked for this".
 
 The caller's key is **not** forwarded to Fystack. Fystack rejects any `X-Idempotency-Key` that is
 not a UUID, and this API deliberately accepts readable keys like `order:12345`, so the vendor key
@@ -767,16 +756,15 @@ administration; webhook ingestion from Fystack.
 # Gaian (sandbox pair; a production key on sandbox returns 500)
 GAIAN_API_KEY=
 GAIAN_SECRET_KEY=
+GAIAN_ENVIRONMENT=sandbox          # selects the base URL below
 GAIAN_BASE_URL_SANDBOX=https://sandbox.gaian.network
+GAIAN_BASE_URL_PRODUCTION=https://api.gaian.network
 
 # Fystack (HMAC, sandbox)
 FYSTACK_API_KEY=
 FYSTACK_API_SECRET=
 FYSTACK_WORKSPACE_ID=
 FYSTACK_BASE_URL=https://api.enterprise-sandbox.fystack.io/api/v1
-
-# Cavos (embedded wallets) — unverified
-CAVOS_API_KEY=
 
 DATABASE_URL=
 
@@ -791,7 +779,15 @@ AUTH_NONCE_TTL_SECONDS=300
 # HTTP
 CORS_ORIGINS=             # comma-separated; defaults to AUTH_DOMAIN
 TRUST_PROXY=loopback      # hop count, 'loopback', or 'false'
+
+# Ramp
+RAMP_KYC_CALLBACK_URL=    # browser redirect after the hosted Didit session
 ```
+
+Fystack takes one explicit base URL rather than an environment switch: only the sandbox host is
+known to work, and inventing a production URL that nothing has exercised would be worse than
+requiring the operator to supply one. Every other key is read at boot, and a missing one fails the
+process with the full list instead of one at a time.
 
 ---
 
@@ -818,9 +814,11 @@ node --env-file=.env scripts/fystack_signing_probe.mjs  # Stellar signing probe
 
 ## 12. Review questions
 
-1. Ramp settlement needs a wallet that can sign Gaian's XDR. Do we demo buy/sell from a Freighter
-   wallet only, and keep Fystack sub-accounts out of the ramp until Fystack enables XDR signing?
-   That is the one decision left in this flow — KYC and quoting are proven working.
+1. ~~Ramp settlement needs a wallet that can sign Gaian's XDR.~~ **Answered:** settled by the
+   wallet-link work. Gaian builds every deposit from the caller's own address and the first linked
+   wallet stays primary forever, so the ramp is self-custody-only by construction. Fystack wallets
+   cannot sign an XDR or a memo and are refused as a link target (`400 ADDRESS_NOT_SELF_CUSTODIED`)
+   rather than discovered at the first order.
 2. Agents as separate Fystack wallets means ~1.5 XLM of reserve per agent, plus a manual portal
    step to set each wallet's Auto-Approval Limit. Acceptable for the demo, or should agents share
    one wallet under a single limit?
@@ -1181,5 +1179,9 @@ without verifying again, and — after linking — a fresh order still builds it
 address. That last one is the guard: if Gaian ever changes which wallet is primary, the check fails
 rather than money moving somewhere the client did not expect.
 
-Not built yet: `POST /ramp/users/:id/kyc-link` reuse after a rejection, and off-ramp (`quoteDirect`
-plus a bank transfer).
+`POST /ramp/users/:id/kyc-link` needs no special handling for a rejected applicant: Didit sessions
+are time-limited, so the route mints a fresh one on every call and a second attempt is the same
+request as the first. Whether Gaian accepts a new session for a rejected user is unverified — no
+rejection has been produced in the sandbox.
+
+Not built yet: off-ramp (`quoteDirect` plus a bank transfer).
