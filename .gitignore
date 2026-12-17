@@ -17,6 +17,11 @@ node_modules/
 dist/
 build/
 
+# Frontend (Next.js) build output and generated files
+web/.next/
+next-env.d.ts
+*.tsbuildinfo
+
 # Misc
 .DS_Store
 *.log

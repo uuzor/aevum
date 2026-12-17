@@ -91,7 +91,9 @@ path as unverified.
 - Off-ramp (`quoteDirect` plus a bank transfer).
 - KYC re-attempts after a rejection.
 - Sweeps, policy engines, and the approval flow for withdrawals that Fystack holds for review.
-- Any frontend wiring: `web/` is imported UI and is not yet connected to this API.
+- Any frontend wiring. `web/` is the imported AevumPay UI: it builds, but it connects an EVM
+  wallet and talks to contracts, not to this API. See [`web/README.md`](web/README.md) for the
+  mapping between the two and what has to be replaced.
 
 **Constraints worth knowing before a demo:**
 
