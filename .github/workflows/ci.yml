@@ -30,7 +30,7 @@ jobs:
           --health-retries 10
 
     env:
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/aether
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/aether?sslmode=disable
       AUTH_DOMAIN: http://localhost:3000
       JWT_SECRET: ci-only-secret-ci-only-secret-32
       GAIAN_API_KEY: ci-placeholder
@@ -89,7 +89,7 @@ jobs:
           --health-retries 10
 
     env:
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/aether
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/aether?sslmode=disable
       AUTH_DOMAIN: http://localhost:3000
       JWT_SECRET: ci-only-secret-ci-only-secret-32
       RAMP_KYC_CALLBACK_URL: http://localhost:3000/kyc/callback

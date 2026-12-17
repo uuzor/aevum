@@ -23,16 +23,22 @@ export interface Database extends Queryable {
  * that node-postgres reads differently or ignores, and its `require` handling is
  * on a deprecation path that will weaken to libpq semantics. Decomposing the URL
  * and setting TLS explicitly keeps the behaviour the same after that change.
+ *
+ * `sslmode=disable` is honoured because it is the only way to reach a server
+ * that has no TLS at all, such as the Postgres a test run starts locally. Every
+ * other value, and its absence, keeps TLS on: every hosted URL this is pointed
+ * at requires it, so an unqualified URL must not silently downgrade.
  */
 function parseConnectionString(connectionString: string) {
   const url = new URL(connectionString)
+  const sslDisabled = url.searchParams.get('sslmode') === 'disable'
   return {
     host: url.hostname,
     port: url.port === '' ? 5432 : Number(url.port),
     user: decodeURIComponent(url.username),
     password: decodeURIComponent(url.password),
     database: url.pathname.replace(/^\//, ''),
-    ssl: { rejectUnauthorized: false },
+    ssl: sslDisabled ? false : { rejectUnauthorized: false },
   }
 }
 
