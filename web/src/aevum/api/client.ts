@@ -43,17 +43,24 @@ export interface ApiClientOptions {
   baseUrl: string
   /** Read per request so a refreshed token is picked up without rebuilding the client. */
   getToken?: () => string | null
+  /**
+   * Read per request, for the same reason: the network can change while this
+   * client lives, and every request has to name the one it means.
+   */
+  getNetwork?: () => string | null
   fetchImpl?: typeof fetch
 }
 
 export class ApiClient {
   private readonly baseUrl: string
   private readonly getToken: () => string | null
+  private readonly getNetwork: () => string | null
   private readonly fetchImpl: typeof fetch
 
   constructor(options: ApiClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '')
     this.getToken = options.getToken ?? (() => null)
+    this.getNetwork = options.getNetwork ?? (() => null)
     // Bound: `fetch` is a method of Window in the browser and throws
     // "Illegal invocation" when called as a plain property of another object.
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
@@ -82,6 +89,8 @@ export class ApiClient {
     if (token !== null && token !== '') headers.authorization = `Bearer ${token}`
     if (options.body !== undefined) headers['content-type'] = 'application/json'
     if (options.idempotencyKey !== undefined) headers['idempotency-key'] = options.idempotencyKey
+    const network = this.getNetwork()
+    if (network !== null && network !== '') headers['x-aevum-network'] = network
 
     let response: Response
     try {

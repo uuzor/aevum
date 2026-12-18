@@ -1,9 +1,11 @@
 import { SignJWT, errors as joseErrors, jwtVerify } from 'jose'
+import type { Network } from '../network.ts'
 import type { AuthConfig } from './config.ts'
 
 export interface SessionClaims {
   address: string
   sessionId: string
+  network: Network
 }
 
 export type TokenVerification =
@@ -22,7 +24,7 @@ export function createTokenSigner(
 
   return {
     async sign(claims, ttlSeconds = config.tokenTtlSeconds) {
-      return new SignJWT({ sid: claims.sessionId })
+      return new SignJWT({ sid: claims.sessionId, net: claims.network })
         .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
         .setSubject(claims.address)
         .setIssuer(config.issuer)
@@ -59,7 +61,9 @@ function toClaims(payload: unknown): SessionClaims | null {
   const record = payload as Record<string, unknown>
   const address = record.sub
   const sessionId = record.sid
+  const network = record.net
   if (typeof address !== 'string' || address === '') return null
   if (typeof sessionId !== 'string' || sessionId === '') return null
-  return { address, sessionId }
+  if (network !== 'testnet' && network !== 'mainnet') return null
+  return { address, sessionId, network }
 }

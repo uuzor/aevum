@@ -11,6 +11,8 @@ import {
   createRampOrderIdempotent,
   createSession,
   createWalletIdempotent,
+  deleteWalletById,
+  listWalletsForOwner,
   createWithdrawalIdempotent,
   findLiveSession,
   findRampOrderForOwner,
@@ -137,7 +139,13 @@ try {
     return { username: after.username, updatedAt: after.updated_at.toISOString() }
   })
 
-  const walletRequest = { ownerAddress: address, fystackWalletId: randomUUID(), address: walletAddress, label: 'treasury' }
+  const walletRequest = {
+    ownerAddress: address,
+    network: 'testnet' as const,
+    fystackWalletId: randomUUID(),
+    address: walletAddress,
+    label: 'treasury',
+  }
   const walletHash = hashRequest(walletRequest)
   const wallet = await createWalletIdempotent(db, {
     ...walletRequest,
@@ -170,9 +178,35 @@ try {
     (error) => error instanceof IdempotencyConflictError,
   )
 
+  await check('a wallet is scoped to its network', async () => {
+    const mainnet = await createWalletIdempotent(db, {
+      ...walletRequest,
+      network: 'mainnet',
+      // Provider ids stay globally unique: one provider wallet cannot serve two chains.
+      fystackWalletId: randomUUID(),
+      referenceId: `prov-${runId}`,
+      requestHash: walletHash,
+      status: 'ready',
+    })
+    assert(!mainnet.replayed, 'the same reference id on another network replayed the testnet row')
+    assert(mainnet.record.id !== wallet.record.id, 'both networks produced one wallet')
+    const testnetOnly = await listWalletsForOwner(db, address, 'testnet')
+    assert(
+      testnetOnly.every((row) => row.id !== mainnet.record.id),
+      "a mainnet wallet leaked into the testnet list",
+    )
+    const mainnetOnly = await listWalletsForOwner(db, address, 'mainnet')
+    assert(
+      mainnetOnly.some((row) => row.id === mainnet.record.id),
+      'the mainnet wallet is missing from its own network',
+    )
+    await deleteWalletById(db, mainnet.record.id)
+    return { testnet: testnetOnly.length, mainnet: mainnetOnly.length }
+  })
+
   await check('wallet is scoped to its owner', async () => {
-    const own = await findWalletForOwner(db, wallet.record.id, address)
-    const foreign = await findWalletForOwner(db, wallet.record.id, 'SOMEONE_ELSE')
+    const own = await findWalletForOwner(db, wallet.record.id, address, 'testnet')
+    const foreign = await findWalletForOwner(db, wallet.record.id, 'SOMEONE_ELSE', 'testnet')
     assert(own !== null, 'owner cannot read their own wallet')
     assert(foreign === null, 'wallet leaked across owners')
     return { own: own.id, foreign: foreign === null ? 'not found' : 'LEAKED' }
@@ -180,6 +214,7 @@ try {
 
   const withdrawalRequest = {
     ownerAddress: address,
+    network: 'testnet' as const,
     walletId: wallet.record.id,
     fystackId: `w-${runId}`,
     amount: '0.9688045',
@@ -250,11 +285,13 @@ try {
   await check('ramp user and order round trip', async () => {
     const rampUser = await upsertRampUser(db, {
       ownerAddress: address,
+      network: 'testnet' as const,
       gaianUserId: `gaian-${runId}`,
       kycStatus: 'APPROVED',
     })
     const order = await createRampOrderIdempotent(db, {
       ownerAddress: address,
+      network: 'testnet' as const,
       gaianOrderId: `order-${runId}`,
       quoteId: `quote-${runId}`,
       direction: 'on',
@@ -270,9 +307,13 @@ try {
       requestHash: hashRequest({ quoteId: `quote-${runId}` }),
     })
     await updateRampOrderStatus(db, { gaianOrderId: `order-${runId}`, status: 'completed', txHash: 'tx-1' })
-    const reread = await findRampOrderForOwner(db, order.record.id, address)
-    const owner = await findRampUserForOwner(db, address)
-    await updateRampUserKyc(db, { ownerAddress: address, kycStatus: 'APPROVED' })
+    const reread = await findRampOrderForOwner(db, order.record.id, address, 'testnet')
+    const owner = await findRampUserForOwner(db, address, 'testnet')
+    await updateRampUserKyc(db, {
+      ownerAddress: address,
+      network: 'testnet' as const,
+      kycStatus: 'APPROVED',
+    })
     assert(reread !== null, 'ramp order not found for its owner')
     assert(owner !== null, 'ramp user not found for its owner')
     assert(reread.status === 'completed', 'ramp order status did not update')
@@ -285,12 +326,18 @@ try {
     const other = Keypair.random().publicKey()
     borrowed.push(other)
     await upsertProfile(db, other)
-    await upsertRampUser(db, { ownerAddress: other, gaianUserId: `gaian-other-${runId}`, kycStatus: 'APPROVED' })
+    await upsertRampUser(db, {
+      ownerAddress: other,
+      network: 'testnet',
+      gaianUserId: `gaian-other-${runId}`,
+      kycStatus: 'APPROVED',
+    })
 
     const made: string[] = []
     for (const n of [1, 2, 3]) {
       const row = await createRampOrderIdempotent(db, {
         ownerAddress: address,
+        network: 'testnet' as const,
         gaianOrderId: `order-page-${n}-${runId}`,
         quoteId: `quote-page-${n}-${runId}`,
         direction: n === 3 ? 'off' : 'on',
@@ -321,6 +368,7 @@ try {
     // A row belonging to someone else must never appear in this owner's feed.
     await createRampOrderIdempotent(db, {
       ownerAddress: other,
+      network: 'testnet' as const,
       gaianOrderId: `order-other-${runId}`,
       quoteId: `quote-other-${runId}`,
       direction: 'on',
@@ -349,6 +397,7 @@ try {
     for (let page = 0; page < 10; page += 1) {
       const rows = await listRampOrdersForOwner(db, {
         ownerAddress: address,
+        network: 'testnet' as const,
         limit: 1,
         ...(cursor === undefined ? {} : { before: cursor }),
       })
@@ -391,6 +440,7 @@ try {
 
     const payouts = await listRampOrdersForOwner(db, {
       ownerAddress: address,
+      network: 'testnet' as const,
       limit: 10,
       direction: 'off',
     })
@@ -404,6 +454,7 @@ try {
     const session = await createSession(db, {
       id: randomUUID(),
       address,
+      network: 'testnet' as const,
       expiresAt: new Date(Date.now() + 60_000),
     })
     const live = await findLiveSession(db, session.id)
@@ -413,12 +464,20 @@ try {
     await createNonce(db, {
       address,
       nonce: `n-${runId}`,
+      network: 'testnet' as const,
       expiresAt: new Date(Date.now() + 60_000),
       message: `smoke sign-in message for ${address}`,
       purpose: 'sign-in',
     })
-    const consumed = await consumeNonce(db, { address, nonce: `n-${runId}` })
-    const replayed = await consumeNonce(db, { address, nonce: `n-${runId}` })
+    const consumed = await consumeNonce(db, { address, nonce: `n-${runId}`, network: 'testnet' })
+    const replayed = await consumeNonce(db, { address, nonce: `n-${runId}`, network: 'testnet' })
+    // A challenge issued on one chain must be unknown to the other.
+    const otherNetwork = await consumeNonce(db, {
+      address,
+      nonce: `n-${runId}`,
+      network: 'mainnet',
+    })
+    assert(otherNetwork === null, 'a testnet nonce was readable from mainnet')
 
     assert(live !== null, 'fresh session not found')
     assert(afterRevoke === null, 'revoked session still accepted')
@@ -471,7 +530,7 @@ try {
         referenceId: `prov-dup-${runId}`,
         requestHash: hashRequest({ dup: true }),
       }),
-    (error) => isUniqueViolation(error, 'wallets_chain_address_key'),
+    (error) => isUniqueViolation(error, 'wallets_network_chain_address_key'),
   )
 
   await expectFailure(

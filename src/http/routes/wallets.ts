@@ -28,6 +28,7 @@ export function registerWalletRoutes(app: FastifyInstance, deps: AppDependencies
       session.address,
       { walletType: readWalletType(body.walletType), label: readLabel(body.label) },
       idempotencyKey,
+      session.network,
     )
 
     return reply
@@ -37,7 +38,7 @@ export function registerWalletRoutes(app: FastifyInstance, deps: AppDependencies
 
   app.get('/wallets', async (request) => {
     const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
-    return { wallets: await deps.wallets.list(session.address) }
+    return { wallets: await deps.wallets.list(session.address, session.network) }
   })
 
   app.post('/wallets/:id/withdraw', async (request, reply) => {
@@ -57,6 +58,7 @@ export function registerWalletRoutes(app: FastifyInstance, deps: AppDependencies
         recipientAddress: requiredString(body, 'recipientAddress', 128),
       },
       idempotencyKey,
+      session.network,
     )
 
     // 202: accepted and in flight, which is what a withdrawal is until Fystack settles it.
@@ -74,6 +76,7 @@ export function registerWalletRoutes(app: FastifyInstance, deps: AppDependencies
         session.address,
         requireUuid(params.id),
         requireUuid(params.withdrawalId),
+        session.network,
       ),
     }
   })

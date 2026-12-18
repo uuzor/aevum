@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { Database } from '../db/client.ts'
+import type { Network } from '../network.ts'
 import { consumeNonce, createNonce, createSession, findLiveSession, findNonce, revokeSession } from '../db/repositories/auth.ts'
 import { upsertProfile } from '../db/repositories/profiles.ts'
 import type { AuthConfig } from './config.ts'
@@ -19,6 +20,7 @@ export interface AuthServiceDeps {
 export interface NonceChallenge {
   address: string
   domain: string
+  network: Network
   nonce: string
   issuedAt: Date
   expiresAt: Date
@@ -30,12 +32,15 @@ export interface SessionGrant {
   token: string
   address: string
   sessionId: string
+  network: Network
   expiresAt: Date
 }
 
 export interface AuthenticatedSession {
   address: string
   sessionId: string
+  /** The network this session may act on; every route scopes data by it. */
+  network: Network
   expiresAt: Date
 }
 
@@ -58,14 +63,14 @@ export interface ControlProof {
 }
 
 export interface AuthService {
-  issueNonce(address: string, purpose?: NoncePurpose): Promise<NonceChallenge>
+  issueNonce(address: string, purpose: NoncePurpose, network: Network): Promise<NonceChallenge>
   /**
    * Verifies that the caller holds the key for `address`, without granting a
    * session. Used where an address has to be proven before it is trusted with
    * anything — linking a ramp wallet, for instance.
    */
-  proveControl(input: ControlProof, purpose: NoncePurpose): Promise<{ address: string }>
-  verifySignIn(input: SignInInput): Promise<SessionGrant>
+  proveControl(input: ControlProof, purpose: NoncePurpose, network: Network): Promise<{ address: string }>
+  verifySignIn(input: SignInInput, network: Network): Promise<SessionGrant>
   refresh(token: string): Promise<SessionGrant>
   logout(token: string): Promise<void>
   authenticate(token: string): Promise<AuthenticatedSession>
@@ -83,7 +88,17 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
     if (session.address !== claims.address) {
       throw new AuthError('TOKEN_INVALID', 'token does not match the session it names')
     }
-    return { address: session.address, sessionId: session.id, expiresAt: session.expires_at }
+    // A token minted for one chain must not authorise the other, even if the
+    // session row somehow says otherwise.
+    if (session.network !== claims.network) {
+      throw new AuthError('TOKEN_INVALID', 'token does not match the network it was issued for')
+    }
+    return {
+      address: session.address,
+      sessionId: session.id,
+      network: session.network,
+      expiresAt: session.expires_at,
+    }
   }
 
   /**
@@ -113,8 +128,16 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
    * when the caller presents it to link a wallet, so a signature the user gave
    * for one intent can never be spent on another.
    */
-  async function consumeProof(input: ControlProof, purpose: NoncePurpose): Promise<void> {
-    const nonce = await findNonce(db, { address: input.address, nonce: input.nonce })
+  async function consumeProof(
+    input: ControlProof,
+    purpose: NoncePurpose,
+    network: Network,
+  ): Promise<void> {
+    const nonce = await findNonce(db, {
+      address: input.address,
+      nonce: input.nonce,
+      network,
+    })
     // A nonce for another purpose is reported as unknown rather than as a
     // mismatch: telling a caller "this nonce exists but not for that" leaks more
     // than it helps.
@@ -128,12 +151,16 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
 
     // Consumed only after the signature checks out. Burning nonces on a failed
     // attempt would let anyone lock a user out by requesting one for them.
-    const consumed = await consumeNonce(db, { address: input.address, nonce: input.nonce })
+    const consumed = await consumeNonce(db, {
+      address: input.address,
+      nonce: input.nonce,
+      network,
+    })
     if (consumed === null) throw new AuthError('NONCE_NOT_FOUND', 'nonce was already used')
   }
 
   return {
-    async issueNonce(address: string, purpose: NoncePurpose = 'sign-in'): Promise<NonceChallenge> {
+    async issueNonce(address: string, purpose: NoncePurpose, network: Network): Promise<NonceChallenge> {
       assertAddress(address)
 
       const issuedAt = truncateToSecond(new Date())
@@ -146,21 +173,26 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
         issuedAt,
         expiresAt,
         purpose,
+        network,
       })
 
-      await createNonce(db, { address, nonce, expiresAt, message, purpose })
-      return { address, domain: config.domain, nonce, issuedAt, expiresAt, message }
+      await createNonce(db, { address, nonce, network, expiresAt, message, purpose })
+      return { address, domain: config.domain, network, nonce, issuedAt, expiresAt, message }
     },
 
-    async proveControl(input: ControlProof, purpose: NoncePurpose): Promise<{ address: string }> {
+    async proveControl(
+      input: ControlProof,
+      purpose: NoncePurpose,
+      network: Network,
+    ): Promise<{ address: string }> {
       assertAddress(input.address)
-      await consumeProof(input, purpose)
+      await consumeProof(input, purpose, network)
       return { address: input.address }
     },
 
-    async verifySignIn(input: SignInInput): Promise<SessionGrant> {
+    async verifySignIn(input: SignInInput, network: Network): Promise<SessionGrant> {
       assertAddress(input.address)
-      await consumeProof(input, 'sign-in')
+      await consumeProof(input, 'sign-in', network)
 
       await upsertProfile(db, input.address)
 
@@ -168,13 +200,15 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
       await createSession(db, {
         id: sessionId,
         address: input.address,
+        network,
         expiresAt: new Date(Date.now() + config.sessionTtlSeconds * 1000),
       })
 
       return {
-        token: await tokens.sign({ address: input.address, sessionId }),
+        token: await tokens.sign({ address: input.address, sessionId, network }),
         address: input.address,
         sessionId,
+        network,
         expiresAt: tokenExpiry(),
       }
     },
@@ -199,9 +233,14 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
 
       const session = await requireLiveSession(result.claims)
       return {
-        token: await tokens.sign({ address: session.address, sessionId: session.sessionId }),
+        token: await tokens.sign({
+          address: session.address,
+          sessionId: session.sessionId,
+          network: session.network,
+        }),
         address: session.address,
         sessionId: session.sessionId,
+        network: session.network,
         expiresAt: tokenExpiry(),
       }
     },

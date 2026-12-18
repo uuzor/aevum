@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { requireBearer } from '../bearer.ts'
+import { requestNetwork } from '../network.ts'
 import type { NoncePurpose } from '../../auth/message.ts'
 import type { AppDependencies } from '../deps.ts'
 import { ValidationError } from '../errors.ts'
@@ -21,10 +22,15 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDependencies):
     enforceRateLimit(noncePerIp, `ip:${request.ip}`)
     enforceRateLimit(noncePerAddress, `addr:${address}`)
 
-    const challenge = await deps.auth.issueNonce(address, readPurpose(body.purpose))
+    const challenge = await deps.auth.issueNonce(
+      address,
+      readPurpose(body.purpose),
+      requestNetwork(request),
+    )
     return {
       address: challenge.address,
       domain: challenge.domain,
+      network: challenge.network,
       nonce: challenge.nonce,
       issuedAt: challenge.issuedAt.toISOString(),
       expiresAt: challenge.expiresAt.toISOString(),
@@ -43,12 +49,16 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDependencies):
 
     enforceRateLimit(verifyPerAddress, `addr:${address}`)
 
-    const grant = await deps.auth.verifySignIn({ address, nonce, signature, signer, scheme })
+    const grant = await deps.auth.verifySignIn(
+      { address, nonce, signature, signer, scheme },
+      requestNetwork(request),
+    )
     return {
       token: grant.token,
       tokenType: 'Bearer',
       address: grant.address,
       sessionId: grant.sessionId,
+      network: grant.network,
       expiresAt: grant.expiresAt.toISOString(),
     }
   })
@@ -61,6 +71,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDependencies):
       tokenType: 'Bearer',
       address: grant.address,
       sessionId: grant.sessionId,
+      network: grant.network,
       expiresAt: grant.expiresAt.toISOString(),
     }
   })
@@ -79,6 +90,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDependencies):
       profile: await deps.profiles.me(session.address),
       session: {
         id: session.sessionId,
+        network: session.network,
         expiresAt: session.expiresAt.toISOString(),
       },
     }

@@ -1,3 +1,5 @@
+import type { Network } from '../network.ts'
+
 /**
  * Row shapes as they come back from `pg`. NUMERIC is returned as a string on
  * purpose — parsing money into a JS number would lose precision before it ever
@@ -20,6 +22,7 @@ export interface WalletRow {
   /** Null while the wallet is pending: the address does not exist on-chain yet. */
   address: string | null
   chain: string
+  network: Network
   label: string | null
   wallet_type: 'mpc' | 'hd_mpc' | 'standard'
   status: 'pending' | 'ready' | 'failed'
@@ -33,6 +36,7 @@ export interface RampUserRow {
   id: string
   owner_address: string
   gaian_user_id: string
+  network: Network
   kyc_status: string
   created_at: Date
   updated_at: Date
@@ -52,6 +56,7 @@ export interface RampQuoteRow {
   id: string
   owner_address: string
   quote_id: string
+  network: Network
   direction: RampDirection
   payout_country: string | null
   payout_bank_code: string | null
@@ -70,6 +75,7 @@ export interface RampOrderRow {
   id: string
   owner_address: string
   gaian_order_id: string
+  network: Network
   quote_id: string
   direction: RampDirection
   payout_country: string | null
@@ -97,6 +103,7 @@ export interface WithdrawalRow {
   id: string
   owner_address: string
   wallet_id: string
+  network: Network
   /** Null until the provider accepts the withdrawal. */
   fystack_id: string | null
   status: string
@@ -118,6 +125,7 @@ export interface SessionRow {
   id: string
   address: string
   created_at: Date
+  network: Network
   expires_at: Date
   revoked_at: Date | null
 }
@@ -125,6 +133,7 @@ export interface SessionRow {
 export interface AuthNonceRow {
   address: string
   nonce: string
+  network: Network
   expires_at: Date
   message: string
   purpose: string

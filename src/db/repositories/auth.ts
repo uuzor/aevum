@@ -1,13 +1,14 @@
+import type { Network } from '../../network.ts'
 import type { Queryable } from '../client.ts'
 import type { AuthNonceRow, SessionRow } from '../types.ts'
 
 export async function createSession(
   db: Queryable,
-  input: { id: string; address: string; expiresAt: Date },
+  input: { id: string; address: string; network: Network; expiresAt: Date },
 ): Promise<SessionRow> {
   const rows = await db.query<SessionRow>(
-    'INSERT INTO sessions (id, address, expires_at) VALUES ($1, $2, $3) RETURNING *',
-    [input.id, input.address, input.expiresAt],
+    'INSERT INTO sessions (id, address, network, expires_at) VALUES ($1, $2, $3, $4) RETURNING *',
+    [input.id, input.address, input.network, input.expiresAt],
   )
   return rows[0]!
 }
@@ -43,13 +44,20 @@ export async function deleteExpiredSessions(db: Queryable): Promise<number> {
 
 export async function createNonce(
   db: Queryable,
-  input: { address: string; nonce: string; expiresAt: Date; message: string; purpose: string },
+  input: {
+    address: string
+    nonce: string
+    network: Network
+    expiresAt: Date
+    message: string
+    purpose: string
+  },
 ): Promise<AuthNonceRow> {
   const rows = await db.query<AuthNonceRow>(
-    `INSERT INTO auth_nonces (address, nonce, expires_at, message, purpose)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO auth_nonces (address, nonce, network, expires_at, message, purpose)
+     VALUES ($1, $2, $3, $4, $5, $6)
      RETURNING *`,
-    [input.address, input.nonce, input.expiresAt, input.message, input.purpose],
+    [input.address, input.nonce, input.network, input.expiresAt, input.message, input.purpose],
   )
   return rows[0]!
 }
@@ -59,16 +67,20 @@ export interface NonceLookupRow extends AuthNonceRow {
   is_live: boolean
 }
 
-/** Returns expired rows too, so the caller can tell "expired" from "never issued". */
+/**
+ * Returns expired rows too, so the caller can tell "expired" from "never issued".
+ * Scoped by network: a challenge issued for one chain is unknown to the other,
+ * which is the answer we want rather than a mismatch report.
+ */
 export async function findNonce(
   db: Queryable,
-  input: { address: string; nonce: string },
+  input: { address: string; nonce: string; network: Network },
 ): Promise<NonceLookupRow | null> {
   return db.one<NonceLookupRow>(
-    `SELECT address, nonce, expires_at, message, purpose, (expires_at > now()) AS is_live
+    `SELECT address, nonce, network, expires_at, message, purpose, (expires_at > now()) AS is_live
        FROM auth_nonces
-      WHERE address = $1 AND nonce = $2`,
-    [input.address, input.nonce],
+      WHERE address = $1 AND nonce = $2 AND network = $3`,
+    [input.address, input.nonce, input.network],
   )
 }
 
@@ -79,13 +91,13 @@ export async function findNonce(
  */
 export async function consumeNonce(
   db: Queryable,
-  input: { address: string; nonce: string },
+  input: { address: string; nonce: string; network: Network },
 ): Promise<AuthNonceRow | null> {
   return db.one<AuthNonceRow>(
     `DELETE FROM auth_nonces
-      WHERE address = $1 AND nonce = $2 AND expires_at > now()
+      WHERE address = $1 AND nonce = $2 AND network = $3 AND expires_at > now()
       RETURNING *`,
-    [input.address, input.nonce],
+    [input.address, input.nonce, input.network],
   )
 }
 

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Database } from '../db/client.ts'
+import type { Network } from '../network.ts'
 import { trimTrailingZeros } from '../db/values.ts'
 import { hashRequest } from '../db/errors.ts'
 import {
@@ -82,15 +83,26 @@ export interface WalletServiceDeps {
 }
 
 export interface WalletService {
-  provision(owner: string, input: ProvisionInput, idempotencyKey: string): Promise<ProvisionResult>
-  list(owner: string): Promise<WalletView[]>
+  provision(
+    owner: string,
+    input: ProvisionInput,
+    idempotencyKey: string,
+    network: Network,
+  ): Promise<ProvisionResult>
+  list(owner: string, network: Network): Promise<WalletView[]>
   withdraw(
     owner: string,
     walletId: string,
     input: WithdrawInput,
     idempotencyKey: string,
+    network: Network,
   ): Promise<WithdrawResult>
-  getWithdrawal(owner: string, walletId: string, withdrawalId: string): Promise<WithdrawalView>
+  getWithdrawal(
+    owner: string,
+    walletId: string,
+    withdrawalId: string,
+    network: Network,
+  ): Promise<WithdrawalView>
   /** Advances pending wallets; returns how many left the pending state. */
   refreshPendingWallets(limit?: number): Promise<number>
 }
@@ -142,7 +154,7 @@ export function createWalletService(deps: WalletServiceDeps): WalletService {
   }
 
   return {
-    async provision(owner, input, idempotencyKey) {
+    async provision(owner, input, idempotencyKey, network) {
       const walletType = input.walletType ?? 'mpc'
       if (!WALLET_TYPES.includes(walletType)) {
         throw new WalletError('INVALID_WALLET_TYPE', `walletType must be one of ${WALLET_TYPES.join(', ')}`)
@@ -154,6 +166,7 @@ export function createWalletService(deps: WalletServiceDeps): WalletService {
       // retry replays this row instead of provisioning a second wallet.
       const reservation = await createWalletIdempotent(db, {
         ownerAddress: owner,
+        network,
         fystackWalletId: null,
         address: null,
         referenceId: idempotencyKey,
@@ -185,13 +198,13 @@ export function createWalletService(deps: WalletServiceDeps): WalletService {
       return { wallet: toWalletView(settled ?? reservation.record), replayed: false }
     },
 
-    async list(owner) {
-      const rows = await listWalletsForOwner(db, owner)
+    async list(owner, network) {
+      const rows = await listWalletsForOwner(db, owner, network)
       return rows.map(toWalletView)
     },
 
-    async withdraw(owner, walletId, input, idempotencyKey) {
-      const wallet = await findWalletForOwner(db, walletId, owner)
+    async withdraw(owner, walletId, input, idempotencyKey, network) {
+      const wallet = await findWalletForOwner(db, walletId, owner, network)
       if (wallet === null) throw new WalletError('WALLET_NOT_FOUND', 'wallet not found')
       if (wallet.status !== 'ready' || wallet.fystack_wallet_id === null) {
         throw new WalletError('WALLET_PENDING', 'wallet is still being created')
@@ -215,6 +228,7 @@ export function createWalletService(deps: WalletServiceDeps): WalletService {
       // rows for one key would be two payouts.
       const reservation = await createWithdrawalIdempotent(db, {
         ownerAddress: owner,
+        network,
         walletId: wallet.id,
         fystackId: null,
         status: 'SUBMITTING',
@@ -262,11 +276,11 @@ export function createWalletService(deps: WalletServiceDeps): WalletService {
       }
     },
 
-    async getWithdrawal(owner, walletId, withdrawalId) {
-      const wallet = await findWalletForOwner(db, walletId, owner)
+    async getWithdrawal(owner, walletId, withdrawalId, network) {
+      const wallet = await findWalletForOwner(db, walletId, owner, network)
       if (wallet === null) throw new WalletError('WALLET_NOT_FOUND', 'wallet not found')
 
-      const row = await findWithdrawalForOwner(db, withdrawalId, owner)
+      const row = await findWithdrawalForOwner(db, withdrawalId, owner, network)
       if (row === null || row.wallet_id !== wallet.id) {
         throw new WalletError('WITHDRAWAL_NOT_FOUND', 'withdrawal not found')
       }

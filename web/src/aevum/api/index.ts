@@ -1,4 +1,5 @@
 import { env } from '../env'
+import { currentNetwork } from '../network'
 import { sessionStore } from '../session'
 import { ApiClient } from './client'
 import { createApi } from './endpoints'
@@ -11,6 +12,7 @@ export const api = createApi(
   new ApiClient({
     baseUrl: env.apiUrl,
     getToken: () => sessionStore.get()?.token ?? null,
+    getNetwork: () => currentNetwork(),
   }),
 )
 

@@ -28,7 +28,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   void app.register(cors, {
     origin: http.corsOrigins.length === 0 ? false : http.corsOrigins,
     methods: ['GET', 'POST', 'PUT', 'OPTIONS'],
-    allowedHeaders: ['authorization', 'content-type', 'idempotency-key'],
+    allowedHeaders: ['authorization', 'content-type', 'idempotency-key', 'x-aevum-network'],
     credentials: false,
     maxAge: 600,
     optionsSuccessStatus: 204,

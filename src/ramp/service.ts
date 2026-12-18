@@ -1,6 +1,7 @@
 import type { Bank } from '@gaian-network/sdk'
 import type { AuthService } from '../auth/service.ts'
 import type { Database } from '../db/client.ts'
+import type { Network } from '../network.ts'
 import { hashRequest } from '../db/errors.ts'
 import { replayOrConflict } from '../db/repositories/idempotency.ts'
 import {
@@ -143,35 +144,49 @@ export interface RampServiceDeps {
 }
 
 export interface RampService {
-  ensureUser(ownerAddress: string): Promise<{ user: RampUserView; created: boolean }>
-  status(ownerAddress: string, id: string): Promise<RampUserView>
-  kycLink(ownerAddress: string, id: string): Promise<{ kycUrl: string; kycStatus: string }>
-  markets(ownerAddress: string, id: string): Promise<Record<string, unknown>>
+  ensureUser(
+    ownerAddress: string,
+    network: Network,
+  ): Promise<{ user: RampUserView; created: boolean }>
+  status(ownerAddress: string, id: string, network: Network): Promise<RampUserView>
+  kycLink(
+    ownerAddress: string,
+    id: string,
+    network: Network,
+  ): Promise<{ kycUrl: string; kycStatus: string }>
+  markets(ownerAddress: string, id: string, network: Network): Promise<Record<string, unknown>>
   linkWallet(
     ownerAddress: string,
     id: string,
     proof: { address: string; nonce: string; signature: string },
+    network: Network,
   ): Promise<RampWalletLinkView>
-  quote(ownerAddress: string, input: QuoteInput): Promise<Awaited<ReturnType<GaianClientApi['quote']>>>
+  quote(
+    ownerAddress: string,
+    input: QuoteInput,
+    network: Network,
+  ): Promise<Awaited<ReturnType<GaianClientApi['quote']>>>
   banks(country: string): Promise<{ country: string; banks: Bank[] }>
   verifyPayoutAccount(input: {
     country: string
     accountNumber: string
     bankCode: string
   }): Promise<PayoutAccountView>
-  sellQuote(ownerAddress: string, input: SellQuoteInput): Promise<SellQuoteView>
+  sellQuote(ownerAddress: string, input: SellQuoteInput, network: Network): Promise<SellQuoteView>
   placeOrder(
     ownerAddress: string,
     input: { quoteId: string },
     idempotencyKey: string,
+    network: Network,
   ): Promise<{ order: RampOrderView; replayed: boolean }>
   verify(
     ownerAddress: string,
     id: string,
     transactionHash: string,
+    network: Network,
   ): Promise<{ verified: boolean; statusLabel: string; message: string; order: RampOrderView }>
-  order(ownerAddress: string, id: string): Promise<RampOrderView>
-  list(ownerAddress: string, input: ListOrdersInput): Promise<OrderPage>
+  order(ownerAddress: string, id: string, network: Network): Promise<RampOrderView>
+  list(ownerAddress: string, input: ListOrdersInput, network: Network): Promise<OrderPage>
 }
 
 /**
@@ -285,26 +300,34 @@ export function createRampService(deps: RampServiceDeps): RampService {
     }
   }
 
-  async function requireUser(ownerAddress: string, id: string): Promise<RampUserRow> {
+  async function requireUser(
+    ownerAddress: string,
+    id: string,
+    network: Network,
+  ): Promise<RampUserRow> {
     if (!isUuid(id)) throw notFound()
-    const row = await findRampUserById(db, id, ownerAddress)
+    const row = await findRampUserById(db, id, ownerAddress, network)
     if (row === null) throw notFound()
     return row
   }
 
-  async function requireRampUser(ownerAddress: string): Promise<RampUserRow> {
-    const row = await findRampUserForOwner(db, ownerAddress)
+  async function requireRampUser(ownerAddress: string, network: Network): Promise<RampUserRow> {
+    const row = await findRampUserForOwner(db, ownerAddress, network)
     if (row === null) {
       throw new AppError(404, 'RAMP_USER_NOT_FOUND', 'create a ramp user before quoting')
     }
     return row
   }
 
-  async function requireOrder(ownerAddress: string, id: string): Promise<RampOrderRow> {
+  async function requireOrder(
+    ownerAddress: string,
+    id: string,
+    network: Network,
+  ): Promise<RampOrderRow> {
     const missing = (): AppError =>
       new AppError(404, 'RAMP_ORDER_NOT_FOUND', 'no ramp order with that id for this caller')
     if (!isUuid(id)) throw missing()
-    const row = await findRampOrderForOwner(db, id, ownerAddress)
+    const row = await findRampOrderForOwner(db, id, ownerAddress, network)
     if (row === null) throw missing()
     return row
   }
@@ -315,13 +338,14 @@ export function createRampService(deps: RampServiceDeps): RampService {
      * Both paths converge on the same row: Gaian refuses to link one address to
      * two users, so a racing caller adopts the user the address already has.
      */
-    async ensureUser(ownerAddress) {
-      const existing = await findRampUserForOwner(db, ownerAddress)
+    async ensureUser(ownerAddress, network) {
+      const existing = await findRampUserForOwner(db, ownerAddress, network)
       if (existing !== null) return { user: toView(existing), created: false }
 
       const { userId, kycStatus } = await gaian.ensureUserForWallet(ownerAddress)
       const row = await upsertRampUser(db, {
         ownerAddress,
+        network,
         gaianUserId: userId,
         // A brand-new vendor user has no status yet; one recovered from a wallet
         // we already know carries whatever that identity has passed.
@@ -333,8 +357,8 @@ export function createRampService(deps: RampServiceDeps): RampService {
       return { user: toView(row), created: true }
     },
 
-    async status(ownerAddress, id) {
-      const row = await requireUser(ownerAddress, id)
+    async status(ownerAddress, id, network) {
+      const row = await requireUser(ownerAddress, id, network)
       if (isKycTerminal(row.kyc_status)) return toView(row)
 
       // The vendor's own read lags its write, so a reading taken seconds ago is
@@ -344,13 +368,14 @@ export function createRampService(deps: RampServiceDeps): RampService {
       const user = await callVendor(() => gaian.getUser(row.gaian_user_id))
       const updated = await updateRampUserKyc(db, {
         ownerAddress,
+        network,
         kycStatus: normalizeKycStatus(user.kycStatus),
       })
       return toView(updated ?? row)
     },
 
-    async kycLink(ownerAddress, id) {
-      const row = await requireUser(ownerAddress, id)
+    async kycLink(ownerAddress, id, network) {
+      const row = await requireUser(ownerAddress, id, network)
       // Didit sessions are time-limited, so they are minted per request and
       // never stored or returned by the status endpoint.
       const { url } = await callVendor(() =>
@@ -359,8 +384,8 @@ export function createRampService(deps: RampServiceDeps): RampService {
       return { kycUrl: url, kycStatus: row.kyc_status }
     },
 
-    async markets(ownerAddress, id) {
-      const row = await requireUser(ownerAddress, id)
+    async markets(ownerAddress, id, network) {
+      const row = await requireUser(ownerAddress, id, network)
       return callVendor(() => gaian.getMarkets(row.gaian_user_id))
     },
 
@@ -379,10 +404,10 @@ export function createRampService(deps: RampServiceDeps): RampService {
      * will still pay from — a client that assumed otherwise would tell a user
      * their money goes somewhere it does not.
      */
-    async linkWallet(ownerAddress, id, proof) {
-      const row = await requireUser(ownerAddress, id)
+    async linkWallet(ownerAddress, id, proof, network) {
+      const row = await requireUser(ownerAddress, id, network)
 
-      const custodied = await listWalletsForOwner(db, ownerAddress)
+      const custodied = await listWalletsForOwner(db, ownerAddress, network)
       if (custodied.some((wallet) => wallet.address === proof.address)) {
         throw new AppError(
           400,
@@ -391,7 +416,7 @@ export function createRampService(deps: RampServiceDeps): RampService {
         )
       }
 
-      await deps.auth.proveControl(proof, 'link-wallet')
+      await deps.auth.proveControl(proof, 'link-wallet', network)
 
       const linkedTo = await callVendor(() => gaian.findUserByWallet(proof.address))
       if (linkedTo !== null && linkedTo !== row.gaian_user_id) {
@@ -420,8 +445,8 @@ export function createRampService(deps: RampServiceDeps): RampService {
      * The quote is stored because it is the only record of the fiat side, and
      * because the order route must be able to prove the quote is the caller's.
      */
-    async quote(ownerAddress, input) {
-      const user = await requireRampUser(ownerAddress)
+    async quote(ownerAddress, input, network) {
+      const user = await requireRampUser(ownerAddress, network)
       const quote = await callVendor(() =>
         gaian.quote({
           userId: user.gaian_user_id,
@@ -434,6 +459,7 @@ export function createRampService(deps: RampServiceDeps): RampService {
 
       await createRampQuote(db, {
         ownerAddress,
+        network,
         quoteId: quote.quoteId,
         direction: 'on',
         fiatAmount: quote.fiatAmount.toFixed(2),
@@ -485,8 +511,8 @@ export function createRampService(deps: RampServiceDeps): RampService {
      * name the payout is made against — the caller's own spelling of it is not
      * authoritative and is deliberately not accepted.
      */
-    async sellQuote(ownerAddress, input) {
-      const user = await requireRampUser(ownerAddress)
+    async sellQuote(ownerAddress, input, network) {
+      const user = await requireRampUser(ownerAddress, network)
       const quote = await callVendor(() =>
         gaian.quoteDirect({
           userId: user.gaian_user_id,
@@ -508,6 +534,7 @@ export function createRampService(deps: RampServiceDeps): RampService {
 
       await createRampQuote(db, {
         ownerAddress,
+        network,
         quoteId: quote.quoteId,
         direction: 'off',
         payout,
@@ -534,13 +561,13 @@ export function createRampService(deps: RampServiceDeps): RampService {
       }
     },
 
-    async placeOrder(ownerAddress, input, idempotencyKey) {
+    async placeOrder(ownerAddress, input, idempotencyKey, network) {
       const requestHash = hashRequest({ quoteId: input.quoteId })
 
       // Checked before the vendor call, not after: placing an order has side
       // effects and Gaian has no idempotency of its own, so a replay must never
       // leave this process.
-      const existing = await findRampOrderByReference(db, ownerAddress, idempotencyKey)
+      const existing = await findRampOrderByReference(db, ownerAddress, idempotencyKey, network)
       if (existing !== null) {
         return {
           order: toOrderView(replayOrConflict(existing, requestHash, idempotencyKey).record),
@@ -548,9 +575,9 @@ export function createRampService(deps: RampServiceDeps): RampService {
         }
       }
 
-      await requireRampUser(ownerAddress)
+      await requireRampUser(ownerAddress, network)
 
-      const quote = await findRampQuote(db, input.quoteId, ownerAddress)
+      const quote = await findRampQuote(db, input.quoteId, ownerAddress, network)
       if (quote === null) {
         throw new AppError(404, 'RAMP_QUOTE_NOT_FOUND', 'no quote with that id for this caller')
       }
@@ -562,6 +589,7 @@ export function createRampService(deps: RampServiceDeps): RampService {
 
       const { record, replayed } = await createRampOrderIdempotent(db, {
         ownerAddress,
+        network,
         gaianOrderId: placed.orderId,
         quoteId: input.quoteId,
         direction: quote.direction,
@@ -594,8 +622,8 @@ export function createRampService(deps: RampServiceDeps): RampService {
      * Verification answers `200` even when it fails, so `verified` decides
      * whether the hash is recorded; the refreshed status decides the order.
      */
-    async verify(ownerAddress, id, transactionHash) {
-      const row = await requireOrder(ownerAddress, id)
+    async verify(ownerAddress, id, transactionHash, network) {
+      const row = await requireOrder(ownerAddress, id, network)
       const result = await callVendor(() =>
         gaian.verifyOrder({ orderId: row.gaian_order_id, transactionHash }),
       )
@@ -622,10 +650,11 @@ export function createRampService(deps: RampServiceDeps): RampService {
      * finding an order, not for watching one. `order()` is where a client polls
      * live status.
      */
-    async list(ownerAddress, input) {
+    async list(ownerAddress, input, network) {
       const limit = Math.min(Math.max(input.limit ?? DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE)
       const rows = await listRampOrdersForOwner(db, {
         ownerAddress,
+        network,
         // One extra row answers "is there another page" without a count query.
         limit: limit + 1,
         direction: input.direction,
@@ -640,8 +669,8 @@ export function createRampService(deps: RampServiceDeps): RampService {
       }
     },
 
-    async order(ownerAddress, id) {
-      const row = await requireOrder(ownerAddress, id)
+    async order(ownerAddress, id, network) {
+      const row = await requireOrder(ownerAddress, id, network)
       if (isTerminalOrderStatus(Number(row.status))) return toOrderView(row)
       if (Date.now() - row.updated_at.getTime() < ORDER_REFRESH_MS) return toOrderView(row)
 

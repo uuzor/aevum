@@ -173,6 +173,58 @@ try {
     return { status: response.status, code: errorCode(response.body) }
   })
 
+  await check('a challenge is bound to the network it was issued for', async () => {
+    // The same key controls the same address on both chains, so the signature
+    // alone cannot say which chain the user meant. The challenge has to.
+    // A separate key keeps this check off the shared per-address rate budget.
+    const crossChain = Keypair.random()
+    const crossChainAddress = crossChain.publicKey()
+    const challenge = await call('POST', '/auth/nonce', {
+      payload: { address: crossChainAddress },
+      headers: { 'x-aevum-network': 'mainnet' },
+    })
+    assert(challenge.status === 200, `nonce request failed: ${challenge.status}`)
+    const body = challenge.body as { message?: string; network?: string }
+    assert(body.network === 'mainnet', `nonce reported ${String(body.network)}`)
+    assert(
+      body.message?.includes('Network: Stellar Mainnet') === true,
+      `challenge did not name the network: ${String(body.message)}`,
+    )
+
+    const wrongChain = await call('POST', '/auth/verify', {
+      payload: {
+        address: crossChainAddress,
+        nonce: (challenge.body as { nonce: string }).nonce,
+        signature: signMessage(crossChain, body.message ?? ''),
+      },
+      headers: { 'x-aevum-network': 'testnet' },
+    })
+    assert(wrongChain.status === 401, `mainnet challenge verified on testnet: ${wrongChain.status}`)
+
+    // And it still works on the chain it was issued for.
+    const rightChain = await call('POST', '/auth/verify', {
+      payload: {
+        address: crossChainAddress,
+        nonce: (challenge.body as { nonce: string }).nonce,
+        signature: signMessage(crossChain, body.message ?? ''),
+      },
+      headers: { 'x-aevum-network': 'mainnet' },
+    })
+    assert(rightChain.status === 200, `mainnet challenge failed on mainnet: ${rightChain.status}`)
+
+    const me = await call('GET', '/me', { token: (rightChain.body as { token: string }).token })
+    const session = (me.body as { session?: { network?: string } }).session
+    assert(session?.network === 'mainnet', `session reported ${String(session?.network)}`)
+
+    // A network we do not know is refused rather than defaulted.
+    const refused = await call('POST', '/auth/verify', {
+      payload: { address: crossChainAddress, nonce: 'irrelevant', signature: 'irrelevant' },
+      headers: { 'x-aevum-network': 'sideways' },
+    })
+    assert(refused.status === 400, `an unknown network was accepted: ${refused.status}`)
+    return { bound: true, sessionNetwork: session?.network }
+  })
+
   await check('a signature from the wrong key is rejected', async () => {
     const challenge = await newChallenge()
     const attacker = Keypair.random()
@@ -238,7 +290,10 @@ try {
 
   await check('an expired token is refused but can still be refreshed', async () => {
     const signer = createTokenSigner(config)
-    const expired = await signer.sign({ address, sessionId: grant.sessionId }, -60)
+    const expired = await signer.sign(
+      { address, sessionId: grant.sessionId, network: 'testnet' },
+      -60,
+    )
 
     const me = await call('GET', '/me', { token: expired })
     assert(me.status === 401, `expired token accepted: ${me.status}`)

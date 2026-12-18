@@ -42,7 +42,7 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
     const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
     enforceRateLimit(userPerOwner, `owner:${session.address}`)
 
-    const { user, created } = await deps.ramp.ensureUser(session.address)
+    const { user, created } = await deps.ramp.ensureUser(session.address, session.network)
     return reply.status(created ? 201 : 200).send({ user })
   })
 
@@ -51,7 +51,7 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
     enforceRateLimit(readPerOwner, `owner:${session.address}`)
 
     const { id } = request.params as { id: string }
-    return { user: await deps.ramp.status(session.address, id) }
+    return { user: await deps.ramp.status(session.address, id, session.network) }
   })
 
   app.post('/ramp/users/:id/kyc-link', async (request) => {
@@ -59,7 +59,7 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
     enforceRateLimit(linkPerOwner, `owner:${session.address}`)
 
     const { id } = request.params as { id: string }
-    return deps.ramp.kycLink(session.address, id)
+    return deps.ramp.kycLink(session.address, id, session.network)
   })
 
   app.get('/ramp/users/:id/markets', async (request) => {
@@ -67,7 +67,7 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
     enforceRateLimit(marketsPerOwner, `owner:${session.address}`)
 
     const { id } = request.params as { id: string }
-    return { markets: await deps.ramp.markets(session.address, id) }
+    return { markets: await deps.ramp.markets(session.address, id, session.network) }
   })
 
   app.post('/ramp/users/:id/wallet', async (request) => {
@@ -82,11 +82,16 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
 
     const { id } = request.params as { id: string }
     return {
-      wallet: await deps.ramp.linkWallet(session.address, id, {
-        address,
-        nonce: requiredString(body, 'nonce', 128),
-        signature: requiredString(body, 'signature', 256),
-      }),
+      wallet: await deps.ramp.linkWallet(
+        session.address,
+        id,
+        {
+          address,
+          nonce: requiredString(body, 'nonce', 128),
+          signature: requiredString(body, 'signature', 256),
+        },
+        session.network,
+      ),
     }
   })
 
@@ -95,12 +100,16 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
     enforceRateLimit(quotePerOwner, `owner:${session.address}`)
 
     const body = asObject(request.body)
-    return deps.ramp.quote(session.address, {
-      qrString: requiredString(body, 'qrString', 4096),
-      amount: readAmount(body.amount),
-      chainId: readChainId(body.chainId),
-      settlementCurrency: readSettlementCurrency(body.settlementCurrency),
-    })
+    return deps.ramp.quote(
+      session.address,
+      {
+        qrString: requiredString(body, 'qrString', 4096),
+        amount: readAmount(body.amount),
+        chainId: readChainId(body.chainId),
+        settlementCurrency: readSettlementCurrency(body.settlementCurrency),
+      },
+      session.network,
+    )
   })
 
   app.get('/ramp/banks', async (request) => {
@@ -128,14 +137,18 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
     enforceRateLimit(quotePerOwner, `owner:${session.address}`)
 
     const body = asObject(request.body)
-    return deps.ramp.sellQuote(session.address, {
-      country: readCountry(body.country),
-      accountNumber: readAccountNumber(body.accountNumber),
-      bankCode: readBankCode(body.bankCode),
-      amount: readAmount(body.amount),
-      chainId: readChainId(body.chainId),
-      settlementCurrency: readSettlementCurrency(body.settlementCurrency),
-    })
+    return deps.ramp.sellQuote(
+      session.address,
+      {
+        country: readCountry(body.country),
+        accountNumber: readAccountNumber(body.accountNumber),
+        bankCode: readBankCode(body.bankCode),
+        amount: readAmount(body.amount),
+        chainId: readChainId(body.chainId),
+        settlementCurrency: readSettlementCurrency(body.settlementCurrency),
+      },
+      session.network,
+    )
   })
 
   app.post('/ramp/orders', async (request, reply) => {
@@ -148,6 +161,7 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
       session.address,
       { quoteId: requiredString(body, 'quoteId') },
       idempotencyKey,
+      session.network,
     )
     return reply.status(replayed ? 200 : 201).send({ order })
   })
@@ -163,7 +177,7 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
     }
 
     const { id } = request.params as { id: string }
-    return deps.ramp.verify(session.address, id, transactionHash)
+    return deps.ramp.verify(session.address, id, transactionHash, session.network)
   })
 
   app.get('/ramp/orders', async (request) => {
@@ -171,11 +185,15 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
     enforceRateLimit(readPerOwner, `owner:${session.address}`)
 
     const query = request.query as Record<string, unknown>
-    return deps.ramp.list(session.address, {
-      limit: readLimit(query.limit),
-      cursor: readCursor(query.cursor),
-      direction: readDirection(query.direction),
-    })
+    return deps.ramp.list(
+      session.address,
+      {
+        limit: readLimit(query.limit),
+        cursor: readCursor(query.cursor),
+        direction: readDirection(query.direction),
+      },
+      session.network,
+    )
   })
 
   app.get('/ramp/orders/:id', async (request) => {
@@ -183,7 +201,7 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
     enforceRateLimit(readPerOwner, `owner:${session.address}`)
 
     const { id } = request.params as { id: string }
-    return { order: await deps.ramp.order(session.address, id) }
+    return { order: await deps.ramp.order(session.address, id, session.network) }
   })
 }
 

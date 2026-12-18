@@ -1,3 +1,4 @@
+import type { Network } from '../../network.ts'
 import type { Queryable } from '../client.ts'
 import { isUniqueViolation } from '../errors.ts'
 import type { WithdrawalRow } from '../types.ts'
@@ -5,6 +6,7 @@ import { replayOrConflict, type Replay } from './idempotency.ts'
 
 export interface CreateWithdrawalInput {
   ownerAddress: string
+  network: Network
   walletId: string
   /** Null while the submission is in flight. */
   fystackId: string | null
@@ -25,10 +27,11 @@ export async function findWithdrawalByReference(
   db: Queryable,
   ownerAddress: string,
   referenceId: string,
+  network: Network,
 ): Promise<WithdrawalRow | null> {
   return db.one<WithdrawalRow>(
-    'SELECT * FROM withdrawals WHERE owner_address = $1 AND reference_id = $2',
-    [ownerAddress, referenceId],
+    'SELECT * FROM withdrawals WHERE owner_address = $1 AND reference_id = $2 AND network = $3',
+    [ownerAddress, referenceId, network],
   )
 }
 
@@ -36,7 +39,12 @@ export async function createWithdrawalIdempotent(
   db: Queryable,
   input: CreateWithdrawalInput,
 ): Promise<Replay<WithdrawalRow>> {
-  const existing = await findWithdrawalByReference(db, input.ownerAddress, input.referenceId)
+  const existing = await findWithdrawalByReference(
+    db,
+    input.ownerAddress,
+    input.referenceId,
+    input.network,
+  )
   if (existing !== null) return replayOrConflict(existing, input.requestHash, input.referenceId)
 
   try {
@@ -44,8 +52,8 @@ export async function createWithdrawalIdempotent(
       `INSERT INTO withdrawals
          (owner_address, wallet_id, fystack_id, status, amount, asset_id, asset_symbol,
           recipient_address, auto_approved, policy_bypassed, tx_hash, error_reason,
-          reference_id, request_hash)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+          reference_id, request_hash, network)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
        RETURNING *`,
       [
         input.ownerAddress,
@@ -62,12 +70,18 @@ export async function createWithdrawalIdempotent(
         input.errorReason ?? null,
         input.referenceId,
         input.requestHash,
+        input.network,
       ],
     )
     return { record: rows[0]!, replayed: false }
   } catch (error) {
-    if (!isUniqueViolation(error, 'withdrawals_owner_reference_key')) throw error
-    const raced = await findWithdrawalByReference(db, input.ownerAddress, input.referenceId)
+    if (!isUniqueViolation(error, 'withdrawals_owner_network_reference_key')) throw error
+    const raced = await findWithdrawalByReference(
+      db,
+      input.ownerAddress,
+      input.referenceId,
+      input.network,
+    )
     if (raced === null) throw error
     return replayOrConflict(raced, input.requestHash, input.referenceId)
   }
@@ -77,21 +91,23 @@ export async function findWithdrawalForOwner(
   db: Queryable,
   id: string,
   ownerAddress: string,
+  network: Network,
 ): Promise<WithdrawalRow | null> {
-  return db.one<WithdrawalRow>('SELECT * FROM withdrawals WHERE id = $1 AND owner_address = $2', [
-    id,
-    ownerAddress,
-  ])
+  return db.one<WithdrawalRow>(
+    'SELECT * FROM withdrawals WHERE id = $1 AND owner_address = $2 AND network = $3',
+    [id, ownerAddress, network],
+  )
 }
 
 export async function listWithdrawalsForOwner(
   db: Queryable,
   ownerAddress: string,
+  network: Network,
   limit = 50,
 ): Promise<WithdrawalRow[]> {
   return db.query<WithdrawalRow>(
-    'SELECT * FROM withdrawals WHERE owner_address = $1 ORDER BY created_at DESC LIMIT $2',
-    [ownerAddress, limit],
+    'SELECT * FROM withdrawals WHERE owner_address = $1 AND network = $2 ORDER BY created_at DESC LIMIT $3',
+    [ownerAddress, network, limit],
   )
 }
 

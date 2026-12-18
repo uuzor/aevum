@@ -1,3 +1,5 @@
+import { networkLabel, type Network } from '../network.ts'
+
 export type NoncePurpose = 'sign-in' | 'link-wallet'
 
 export interface ChallengeMessageInput {
@@ -7,6 +9,7 @@ export interface ChallengeMessageInput {
   issuedAt: Date
   expiresAt: Date
   purpose: NoncePurpose
+  network: Network
 }
 
 /**
@@ -18,6 +21,10 @@ export interface ChallengeMessageInput {
  * not be usable to attach the signer's address to a ramp user, so the two
  * challenges have to read differently in the wallet — otherwise the signature
  * means whatever the server decides afterwards.
+ *
+ * The network is part of it for the same reason: an address is identical on
+ * testnet and mainnet, so without this line one signature would authorise a
+ * session on whichever chain the server happened to be pointed at.
  */
 export function buildChallengeMessage(input: ChallengeMessageInput): string {
   const opening =
@@ -28,6 +35,7 @@ export function buildChallengeMessage(input: ChallengeMessageInput): string {
   return [
     opening,
     input.address,
+    `Network: ${networkLabel(input.network)}`,
     '',
     `Nonce: ${input.nonce}`,
     `Issued At: ${input.issuedAt.toISOString()}`,

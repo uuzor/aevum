@@ -1,3 +1,4 @@
+import type { Network } from '../../network.ts'
 import type { Queryable } from '../client.ts'
 import { isUniqueViolation } from '../errors.ts'
 import type { WalletRow } from '../types.ts'
@@ -5,6 +6,7 @@ import { replayOrConflict, type Replay } from './idempotency.ts'
 
 export interface CreateWalletInput {
   ownerAddress: string
+  network: Network
   /** Null until Fystack confirms creation. */
   fystackWalletId: string | null
   address?: string | null
@@ -20,10 +22,11 @@ export async function findWalletByReference(
   db: Queryable,
   ownerAddress: string,
   referenceId: string,
+  network: Network,
 ): Promise<WalletRow | null> {
   return db.one<WalletRow>(
-    'SELECT * FROM wallets WHERE owner_address = $1 AND reference_id = $2',
-    [ownerAddress, referenceId],
+    'SELECT * FROM wallets WHERE owner_address = $1 AND reference_id = $2 AND network = $3',
+    [ownerAddress, referenceId, network],
   )
 }
 
@@ -31,14 +34,19 @@ export async function createWalletIdempotent(
   db: Queryable,
   input: CreateWalletInput,
 ): Promise<Replay<WalletRow>> {
-  const existing = await findWalletByReference(db, input.ownerAddress, input.referenceId)
+  const existing = await findWalletByReference(
+    db,
+    input.ownerAddress,
+    input.referenceId,
+    input.network,
+  )
   if (existing !== null) return replayOrConflict(existing, input.requestHash, input.referenceId)
 
   try {
     const rows = await db.query<WalletRow>(
       `INSERT INTO wallets
-         (owner_address, fystack_wallet_id, address, chain, label, wallet_type, status, reference_id, request_hash)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         (owner_address, fystack_wallet_id, address, chain, label, wallet_type, status, reference_id, request_hash, network)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING *`,
       [
         input.ownerAddress,
@@ -50,13 +58,19 @@ export async function createWalletIdempotent(
         input.status ?? 'ready',
         input.referenceId,
         input.requestHash,
+        input.network,
       ],
     )
     return { record: rows[0]!, replayed: false }
   } catch (error) {
     // Two concurrent retries can both miss the pre-check; the UNIQUE constraint decides.
-    if (!isUniqueViolation(error, 'wallets_owner_reference_key')) throw error
-    const raced = await findWalletByReference(db, input.ownerAddress, input.referenceId)
+    if (!isUniqueViolation(error, 'wallets_owner_network_reference_key')) throw error
+    const raced = await findWalletByReference(
+      db,
+      input.ownerAddress,
+      input.referenceId,
+      input.network,
+    )
     if (raced === null) throw error
     return replayOrConflict(raced, input.requestHash, input.referenceId)
   }
@@ -65,10 +79,11 @@ export async function createWalletIdempotent(
 export async function listWalletsForOwner(
   db: Queryable,
   ownerAddress: string,
+  network: Network,
 ): Promise<WalletRow[]> {
   return db.query<WalletRow>(
-    'SELECT * FROM wallets WHERE owner_address = $1 ORDER BY created_at DESC',
-    [ownerAddress],
+    'SELECT * FROM wallets WHERE owner_address = $1 AND network = $2 ORDER BY created_at DESC',
+    [ownerAddress, network],
   )
 }
 
@@ -77,11 +92,12 @@ export async function findWalletForOwner(
   db: Queryable,
   id: string,
   ownerAddress: string,
+  network: Network,
 ): Promise<WalletRow | null> {
-  return db.one<WalletRow>('SELECT * FROM wallets WHERE id = $1 AND owner_address = $2', [
-    id,
-    ownerAddress,
-  ])
+  return db.one<WalletRow>(
+    'SELECT * FROM wallets WHERE id = $1 AND owner_address = $2 AND network = $3',
+    [id, ownerAddress, network],
+  )
 }
 
 export async function findWalletByFystackId(

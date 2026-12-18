@@ -33,9 +33,22 @@ pnpm refuses to relink it.
   localStorage (`aevum.stellar-network`) and a stored value that is not `enabled` is ignored.
 - Every chain cache key carries the network (`queryKeys.*` do it internally). One Stellar address
   exists on both chains, so a key without the network lets a testnet balance answer a mainnet query.
-- Mainnet is `enabled: false`: reads would work, but the API has no network column, so its rows
-  cannot be told apart from testnet's. Enable it only after the backend is network-scoped, and bind
-  the network into the auth challenge at the same time — the signed message names no chain today.
+- The backend is network-scoped (`007_network_scope.sql`). `auth_nonces`, `sessions`, `wallets`,
+  `withdrawals`, `ramp_users`, `ramp_quotes` and `ramp_orders` all carry `network`; every uniqueness
+  constraint and listing index that could span chains includes it. `profiles` stays global on
+  purpose — an identity is the same person on both chains.
+- The network arrives on `x-aevum-network` (`src/network.ts`, `src/http/network.ts`). Absent means
+  testnet; an unrecognised value is a 400, never a default. Only the unauthenticated auth routes read
+  the header. Every authenticated route takes the network from the session (`session.network`) and
+  never from the header, so a token can only ever read the chain it was minted for.
+- The signed challenge names the chain (`Network: Stellar Testnet`). A nonce is stored with its
+  network and looked up by it, so a signature collected for one chain is unknown to the other rather
+  than being a mismatch report. The JWT carries `net` and `requireLiveSession` checks it against the
+  session row.
+- Switching networks in the UI clears the session (`setStellarNetwork`), so a token for one chain is
+  never sent alongside a header for the other.
+- Mainnet is still `enabled: false` in `web/src/aevum/network.ts`: the plumbing is in place, but
+  turning it on is a separate decision (it needs real funds, a funded issuer and vendor keys).
 - The Cavos app id is `e1f5ce79-be89-4fe9-ae54-c29bdaf2bcc2` (dashboard name "Aevumdrops"), set in
   `web/.env.local` as `NEXT_PUBLIC_CAVOS_APP_ID`. `CavosProvider` is mounted in
   `web/src/app/providers.tsx`; `useCavosAdapter()` turns the provider's wallet into a `WalletAdapter`.
@@ -47,5 +60,6 @@ pnpm refuses to relink it.
 - Next 16 dev needs `allowedDevOrigins` for the runtime proxy host, or nothing hydrates.
 
 ## Verification habits
-`npx tsc --noEmit` in `web/`; `npm run ramp:smoke` and `npm run db:smoke` at the root.
+`npx tsc --noEmit` in `web/` and at the root; `npm run auth:smoke`, `npm run wallets:smoke`,
+`npm run ramp:smoke` and `npm run db:smoke` at the root.
 Live proofs are expected: testnet Horizon reads, real ledger numbers, not mocks.

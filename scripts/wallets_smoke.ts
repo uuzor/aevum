@@ -126,6 +126,7 @@ const token = await signIn()
 // A wallet that is deliberately never confirmed, for the states that need one.
 const unready = await createWalletIdempotent(db, {
   ownerAddress: address,
+  network: 'testnet',
   fystackWalletId: null,
   address: null,
   referenceId: `smoke-unready-${Date.now()}`,
