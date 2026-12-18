@@ -1,15 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useNetwork } from "@/lib/network";
-import { usePay } from "@/lib/pay/store";
-import { ActivityRow } from "./ActivityRow";
+import { networkConfig, useStellarNetwork } from "@/aevum/network";
+import { useAccount, usePaymentHistory } from "@/aevum/queries/useChain";
+import { useCavosAdapter } from "@/aevum/wallet/useCavosAdapter";
 import { ConnectWalletButton } from "./ConnectWalletButton";
+import { HistoryRow } from "./HistoryRow";
 
 export function RecentActivity({ limit = 4 }: { limit?: number }) {
-  const { txns, contactById, live, liveLoading, liveError, retryActivity, connected } = usePay();
-  const { net, select } = useNetwork();
-  const items = txns.slice(0, limit);
+  const { address, isAuthenticated } = useCavosAdapter();
+  const net = networkConfig(useStellarNetwork());
+  const account = useAccount(isAuthenticated ? address : null);
+  const history = usePaymentHistory(isAuthenticated ? address : null);
+  const items = (history.data?.pages[0]?.entries ?? []).slice(0, limit);
 
   return (
     <section className="pay-card" aria-label="Recent activity">
@@ -17,48 +20,47 @@ export function RecentActivity({ limit = 4 }: { limit?: number }) {
         <h2>Recent</h2>
         <Link href="/activity">See all</Link>
       </div>
-      {live && liveLoading ? (
-        <div className="pay-empty" aria-live="polite">
-          <p>Loading recent payments…</p>
-          <span className="pay-sub">Reading your tUSD8 transfers from Aevum.</span>
-        </div>
-      ) : live && liveError ? (
-        <div className="pay-empty">
-          <p>Could not load recent payments.</p>
-          <button type="button" className="pay-link" onClick={retryActivity} style={{ background: "none", border: 0, cursor: "pointer", font: "inherit" }}>
-            Try again
-          </button>
-        </div>
-      ) : !connected ? (
+      {!isAuthenticated ? (
         <div className="pay-empty">
           <p>Sign in to see your recent payments.</p>
           <div style={{ marginTop: 12 }}>
             <ConnectWalletButton />
           </div>
         </div>
-      ) : !live ? (
+      ) : account.isPending || history.isPending ? (
+        <div className="pay-empty" aria-live="polite">
+          <p>Reading your payments from Horizon…</p>
+        </div>
+      ) : account.data?.exists === false ? (
         <div className="pay-empty">
-          <p>Your wallet is not on {net.label}.</p>
+          <p>This account isn't on the ledger yet.</p>
+          <Link href="/receive" className="pay-link">
+            Receive XLM to activate it
+          </Link>
+        </div>
+      ) : history.isError ? (
+        <div className="pay-empty">
+          <p>Could not load recent payments.</p>
           <button
             type="button"
             className="pay-link"
-            onClick={() => select(net.key)}
+            onClick={() => void history.refetch()}
             style={{ background: "none", border: 0, cursor: "pointer", font: "inherit", marginTop: 8 }}
           >
-            Switch to {net.label}
+            Try again
           </button>
         </div>
       ) : items.length === 0 ? (
         <div className="pay-empty">
-          <p>No recent payments for this wallet yet.</p>
+          <p>No payments for this address yet.</p>
           <Link href="/send" className="pay-link">
-            Send tUSD8
+            Send {net.usdc.code}
           </Link>
         </div>
       ) : (
         <div className="pay-list">
-          {items.map((txn) => (
-            <ActivityRow key={txn.id} txn={txn} contact={contactById(txn.contactId)} />
+          {items.map((entry) => (
+            <HistoryRow key={entry.id} entry={entry} self={address} />
           ))}
         </div>
       )}

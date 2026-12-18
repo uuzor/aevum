@@ -88,6 +88,20 @@ pnpm refuses to relink it.
   is carried by the copy around the code, not by the code. The page also names the other receive failure:
   an account that is not on the ledger yet (no reserve). Receiving is not in the sidebar; it is reached
   from the balance card.
+- `/activity` and the home `Recent` card read one source: `usePaymentHistory` (Horizon
+  `/payments` for the address), newest first, grouped into local day buckets by `groupByDay` and
+  drawn by `HistoryRow` from `web/src/components/pay/HistoryRow.tsx`. Filters are All / Sent /
+  Received, and `Load older payments` walks the cursor. The page settles states in this order —
+  signed out, reading, unreadable account, unfunded account, payment-scan error, empty, rows —
+  and checks "not on the ledger" before the payment scan, because Horizon 404s that scan and
+  react-query then retries it: without the early check a fresh address sits on "Reading…".
+- The old activity pipeline in `web/src/lib/pay/live.ts` (wagmi, `eth_getLogs`, tUSD8) is dead:
+  nothing on the Pay pages reads `txns` from `usePay()` any more. `/savings` is the one page still
+  written against that store. Do not build new screens on it.
+- `.pay button` in `pay.css` is a reset that is one class heavier than a single-class button rule,
+  so a component button loses its fill and padding to it. `pay-ib` and `pay-connect-btn` both
+  restate what the reset takes (`button.pay-connect-btn`, `button.pay-connect-btn.sm`). Check any
+  new bare-text button against that first.
 - Cavos has no name service. `@cavos/kit` exposes no username, handle or address book, and the only
   "name" in the docs is Telegram's `name`/`preferred_username` OIDC claim — an identity hint, never
   something that resolves to an address. An `@name` therefore needs our own registry (`profiles`) or

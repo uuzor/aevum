@@ -412,6 +412,18 @@
   transition: transform var(--t-press), filter var(--t-press), background var(--t-press);
 }
 
+/* `.pay button` is one class heavier than `.pay-connect-btn`, so the reset strips
+   this button's fill and padding: restate both here, and the small size below. */
+.pay button.pay-connect-btn {
+  background: var(--pay-accent);
+  color: var(--pay-accent-ink);
+  padding: 0 22px;
+}
+
+.pay button.pay-connect-btn.sm {
+  padding: 0 16px;
+}
+
 .pay-connect-btn:hover {
   filter: brightness(1.1);
 }
