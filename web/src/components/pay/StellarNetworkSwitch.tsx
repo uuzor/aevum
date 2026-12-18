@@ -4,8 +4,13 @@ import { useState } from "react";
 
 export type StellarNetworkKey = "testnet" | "mainnet";
 
+const LABEL: Record<StellarNetworkKey, string> = {
+  testnet: "Testnet",
+  mainnet: "Main",
+};
+
 /**
- * Stellar network choice for the wallet.
+ * Stellar network choice, as the same quiet pill the old network indicator used.
  *
  * UI only: it does not yet move the Horizon endpoint, the network passphrase or
  * the Cavos network, so the rest of the app keeps reading the env-configured
@@ -13,22 +18,18 @@ export type StellarNetworkKey = "testnet" | "mainnet";
  */
 export function StellarNetworkSwitch() {
   const [network, setNetwork] = useState<StellarNetworkKey>("testnet");
+  const next: StellarNetworkKey = network === "testnet" ? "mainnet" : "testnet";
 
   return (
-    <div className="pay-net-switch" role="radiogroup" aria-label="Stellar network">
-      {(["testnet", "mainnet"] as const).map((key) => (
-        <button
-          key={key}
-          type="button"
-          role="radio"
-          aria-checked={network === key}
-          title={`Stellar ${key}`}
-          onClick={() => setNetwork(key)}
-        >
-          <span className="dot" aria-hidden="true" />
-          {key === "testnet" ? "Testnet" : "Mainnet"}
-        </button>
-      ))}
-    </div>
+    <button
+      type="button"
+      className="pay-net is-switch"
+      onClick={() => setNetwork(next)}
+      title={`Stellar ${network} — switch to ${next}`}
+      aria-label={`Stellar network: ${LABEL[network]}. Switch to ${LABEL[next]}.`}
+    >
+      <span className="dot" aria-hidden="true" />
+      {LABEL[network]}
+    </button>
   );
 }
