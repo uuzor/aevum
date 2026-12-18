@@ -14,6 +14,7 @@
     "@aevum-kit/aevum": "workspace:*",
     "@qday/sdk": "^0.7.0",
     "@rainbow-me/rainbowkit": "2.2.11",
+    "@stellar/stellar-sdk": "17.5.0",
     "@tanstack/react-query": "5.90.2",
     "next": "16.5.1",
     "react": "19.2.0",
