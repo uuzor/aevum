@@ -153,6 +153,17 @@ pnpm refuses to relink it.
   signs only through Cavos. The pattern used once: a dev-only `POST /api/dev-sign` that signs with
   `secrets/stellar-payer.json`, plus a dev branch in `useCavosAdapter` — then delete both. Nothing of
   that is committed; the swap page in `main` signs only through the wallet.
+- **A swap is a path payment to yourself, so the feed has to say so.** `history.ts` keeps the two
+  legs (`path.sent` / `path.received`, amounts and assets) and sets `swap` when `from === to`. The row
+  then reads "Swapped X → Y", the amount column shows the leg that landed, and a path payment to
+  someone else reads as a cross-asset send. Activity has a **Swaps** filter; Sent and Received exclude
+  swaps, because a swap both leaves and arrives and counting it as either misstates half of it.
+- **Net flow counts only the dollar leg.** `usdcFlow` in `BalanceCard` adds the received leg and
+  subtracts the sent leg when they are USDC, so selling USDC for XLM reduces the flow by the dollars
+  that left instead of adding the XLM that landed. Cross-check: the flow total and the on-chain USDC
+  balance agree exactly (22,581.689233) for the testnet payer.
+- `npm run swap:smoke` now also asserts that the swap it just submitted comes back from
+  `listPayments` classified as a swap with `10 XLM` sent and the exact USDC received.
 - Root `npx tsc --noEmit` already fails on `web/**` (TS2835, extensionless imports under nodenext,
   via the smoke scripts that import web modules). Web code is typechecked with `cd web && npx tsc
   --noEmit`; that is the check that must pass.

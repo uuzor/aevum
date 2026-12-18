@@ -1424,3 +1424,20 @@ code and the swap is still allowed), a missing trustline ("Add AQUA trustline" �
 "No market for this pair"), and the receipt with its explorer link. `MAX` now keeps two fees of
 headroom, because a MAX that leaves exactly the reserve strands the account: the payer spent down to
 1.5 XLM this way and could not pay a fee until it was funded again.
+
+### 19.7 Swaps in the activity feed
+
+The feed used to describe a swap as "To yourself", with the received amount only. `history.ts` now
+keeps both legs and marks the entry, so the row reads **Swapped XLM → USDC**, note "Sent 100.00 XLM",
+amount `+222.8560147 USDC`, with the swap glyph and the explorer link. Cross-asset payments to other
+people read as "Sent 5.00 USDC · they got XLM" rather than as a plain send.
+
+Activity gained a **Swaps** filter, and Sent/Received now exclude swaps. The net-flow face of the
+balance card had the same bug in a quieter form — it filtered on the entry's asset, so a USDC→XLM sale
+counted the XLM it landed and dropped the dollars that left. `usdcFlow` reads the legs instead, and
+the check is that the flow total equals the on-chain USDC balance exactly: **22,581.689233** on the
+testnet payer.
+
+`npm run swap:smoke` asserts this end to end (check 4 of eight): the transaction it just submitted is
+found in `listPayments`, classified `path_payment`, `swap: true`, sent 10.0000000 XLM, received the
+ledger's exact USDC fill.

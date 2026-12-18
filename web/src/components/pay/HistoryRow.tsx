@@ -4,7 +4,7 @@ import { formatAmount } from "@/aevum/money";
 import { networkConfig, useStellarNetwork } from "@/aevum/network";
 import type { HistoryEntry } from "@/aevum/stellar/history";
 import { shortAddress } from "@/lib/pay/format";
-import { ArrowDownLeft, ArrowRight, ArrowUpRight } from "./icons";
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, SwapIcon } from "./icons";
 
 /** The one row shape for on-chain payments: who, what, how much, when. */
 export function HistoryRow({ entry, self }: { entry: HistoryEntry; self?: string | null }) {
@@ -14,45 +14,77 @@ export function HistoryRow({ entry, self }: { entry: HistoryEntry; self?: string
   const toSelf = self != null && entry.counterparty === self;
   const code = entry.asset?.code ?? "XLM";
 
-  const title =
-    entry.kind === "create_account"
-      ? incoming
-        ? "Account created"
-        : `Created ${peer ?? "an account"}`
-      : entry.kind === "account_merge"
-        ? incoming
-          ? "Merged in"
-          : `Merged into ${peer ?? "another account"}`
-        : toSelf
-          ? incoming
-            ? "From yourself"
-            : "To yourself"
-          : peer === null
-            ? entry.kind === "other"
-            ? "Other operation"
-            : incoming
-              ? "Received"
-              : "Sent"
-          : incoming
-            ? `From ${peer}`
-            : `To ${peer}`;
+  const swap = entry.swap && entry.path !== null ? entry.path : null;
+  const sentCode = swap?.sent.asset?.code ?? "XLM";
+  const receivedCode = swap?.received.asset?.code ?? code;
 
-  const note = incoming ? `Received ${code}` : `Sent ${code}`;
+  const title =
+    swap !== null
+      ? `Swapped ${sentCode} → ${receivedCode}`
+      : entry.kind === "create_account"
+        ? incoming
+          ? "Account created"
+          : `Created ${peer ?? "an account"}`
+        : entry.kind === "account_merge"
+          ? incoming
+            ? "Merged in"
+            : `Merged into ${peer ?? "another account"}`
+          : toSelf
+            ? incoming
+              ? "From yourself"
+              : "To yourself"
+            : peer === null
+              ? entry.kind === "other"
+                ? "Other operation"
+                : incoming
+                  ? "Received"
+                  : "Sent"
+              : incoming
+                ? `From ${peer}`
+                : `To ${peer}`;
+
+  // A swap has no direction to report: one asset left and another arrived, and
+  // the amount column shows the leg that landed.
+  const note =
+    swap !== null
+      ? swap.sent.amount === null
+        ? `Swapped ${sentCode} for ${receivedCode}`
+        : `Sent ${formatAmount(swap.sent.amount)} ${sentCode}`
+      : entry.path !== null && !incoming && entry.path.sent.amount !== null
+        ? `Sent ${formatAmount(entry.path.sent.amount)} ${sentCode} · they got ${code}`
+        : incoming
+          ? `Received ${code}`
+          : `Sent ${code}`;
+
   const explorer = `https://stellar.expert/explorer/${net.key === "mainnet" ? "public" : "testnet"}/tx/${entry.txHash}`;
   const time = new Date(entry.createdAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
   return (
     <div className="pay-row">
       <span className="pay-av icon" aria-hidden="true">
-        {incoming ? <ArrowDownLeft size={18} /> : entry.kind === "other" ? <ArrowRight size={18} /> : <ArrowUpRight size={18} />}
+        {swap !== null ? (
+          <SwapIcon size={18} />
+        ) : incoming ? (
+          <ArrowDownLeft size={18} />
+        ) : entry.kind === "other" ? (
+          <ArrowRight size={18} />
+        ) : (
+          <ArrowUpRight size={18} />
+        )}
       </span>
       <div className="pay-row-main">
         <div className="pay-row-title">{title}</div>
         <div className="pay-row-note">{note}</div>
       </div>
       <div className="pay-row-amt">
-        <span className={`a${incoming ? " in" : ""}`}>
-          {entry.amount === null ? "—" : `${incoming ? "+" : "−"}${formatAmount(entry.amount)} ${code}`}
+        <span className={`a${incoming || swap !== null ? " in" : ""}`}>
+          {swap !== null
+            ? swap.received.amount === null
+              ? `+${receivedCode}`
+              : `+${formatAmount(swap.received.amount)} ${receivedCode}`
+            : entry.amount === null
+              ? "—"
+              : `${incoming ? "+" : "−"}${formatAmount(entry.amount)} ${code}`}
         </span>
         {entry.txHash === "" ? (
           <span className="st">{time}</span>

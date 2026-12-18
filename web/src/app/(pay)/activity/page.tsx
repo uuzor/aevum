@@ -9,12 +9,15 @@ import { useCavosAdapter } from "@/aevum/wallet/useCavosAdapter";
 import { ConnectWalletButton } from "@/components/pay/ConnectWalletButton";
 import { groupByDay, HistoryRow } from "@/components/pay/HistoryRow";
 
-type Filter = "all" | "sent" | "received";
+type Filter = "all" | "swaps" | "sent" | "received";
 
+// A swap is its own thing: it both leaves and arrives, so counting it as sent
+// or received would misdescribe half of it.
 const filters: { key: Filter; label: string; match: (entry: HistoryEntry) => boolean }[] = [
   { key: "all", label: "All", match: () => true },
-  { key: "sent", label: "Sent", match: (entry) => entry.direction === "out" },
-  { key: "received", label: "Received", match: (entry) => entry.direction === "in" },
+  { key: "swaps", label: "Swaps", match: (entry) => entry.swap },
+  { key: "sent", label: "Sent", match: (entry) => !entry.swap && entry.direction === "out" },
+  { key: "received", label: "Received", match: (entry) => !entry.swap && entry.direction === "in" },
 ];
 
 type PageState = "signed-out" | "loading" | "unreadable" | "unfunded" | "history-error" | "empty" | "ready";
@@ -57,7 +60,7 @@ export default function ActivityPage() {
       <div className="pay-page-title">
         <h1>Activity</h1>
         <p className="pay-sub" style={{ marginTop: 6 }}>
-          Every payment in and out of this address, read from Stellar {net.label}.
+          Every payment and swap in and out of this address, read from Stellar {net.label}.
         </p>
       </div>
 
@@ -134,10 +137,20 @@ export default function ActivityPage() {
           </div>
         ) : (
           <div className="pay-empty">
-            <p>{filter === "all" ? "No payments yet." : `No ${filter} payments yet.`}</p>
-            <span className="pay-sub">Payments you send and receive show up here as the ledger records them.</span>
-            <Link href="/send" className="pay-link" style={{ display: "inline-block", marginTop: 10 }}>
-              Send {net.usdc.code}
+            <p>
+              {filter === "all" ? "No payments yet." : filter === "swaps" ? "No swaps yet." : `No ${filter} payments yet.`}
+            </p>
+            <span className="pay-sub">
+              {filter === "swaps"
+                ? "A swap lands here as a path payment to your own account: one asset out, another in."
+                : "Payments you send and receive show up here as the ledger records them."}
+            </span>
+            <Link
+              href={filter === "swaps" ? "/swap" : "/send"}
+              className="pay-link"
+              style={{ display: "inline-block", marginTop: 10 }}
+            >
+              {filter === "swaps" ? "Swap XLM for USDC" : `Send ${net.usdc.code}`}
             </Link>
           </div>
         )}

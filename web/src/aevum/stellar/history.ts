@@ -11,6 +11,12 @@ import { server } from './horizon'
 
 export type HistoryKind = 'payment' | 'create_account' | 'path_payment' | 'account_merge' | 'other'
 
+/** The two assets a path payment moves: what left, and what arrived. */
+export interface PathLegs {
+  sent: { amount: bigint | null; asset: AssetRef | null }
+  received: { amount: bigint | null; asset: AssetRef | null }
+}
+
 export interface HistoryEntry {
   id: string
   kind: HistoryKind
@@ -19,6 +25,10 @@ export interface HistoryEntry {
   asset: AssetRef | null
   /** The other side of the movement: sender when in, recipient when out. */
   counterparty: string | null
+  /** Set for path payments only: the amount alone cannot describe them. */
+  path: PathLegs | null
+  /** A path payment from this address to itself, which is what a swap looks like. */
+  swap: boolean
   txHash: string
   createdAt: string
 }
@@ -43,6 +53,10 @@ interface HorizonPayment {
   asset_type?: string
   asset_code?: string
   asset_issuer?: string
+  source_amount?: string
+  source_asset_type?: string
+  source_asset_code?: string
+  source_asset_issuer?: string
 }
 
 const KIND_BY_TYPE: Record<string, HistoryKind> = {
@@ -69,6 +83,19 @@ export async function listPayments(
   }
 }
 
+function amountOrNull(text: string | undefined): bigint | null {
+  if (text === undefined) return null
+  try {
+    return parseAmount(text)
+  } catch {
+    return null
+  }
+}
+
+function assetOf(type: string | undefined, code: string | undefined, issuer: string | undefined): AssetRef | null {
+  return type === undefined || type === 'native' ? null : { code: code ?? '', issuer: issuer ?? '' }
+}
+
 function normalize(record: HorizonPayment, address: string): HistoryEntry {
   const kind = KIND_BY_TYPE[record.type ?? ''] ?? 'other'
 
@@ -80,16 +107,27 @@ function normalize(record: HorizonPayment, address: string): HistoryEntry {
   const direction: HistoryEntry['direction'] = sender === address ? 'out' : 'in'
   const counterparty = direction === 'out' ? (recipient ?? null) : (sender ?? null)
 
+  const asset = assetOf(record.asset_type, record.asset_code, record.asset_issuer)
+  const path: PathLegs | null =
+    kind === 'path_payment' && record.source_amount !== undefined
+      ? {
+          sent: {
+            amount: amountOrNull(record.source_amount),
+            asset: assetOf(record.source_asset_type, record.source_asset_code, record.source_asset_issuer),
+          },
+          received: { amount: amountOrNull(record.amount), asset },
+        }
+      : null
+
   return {
     id: record.paging_token ?? record.transaction_hash ?? `${kind}-${record.created_at ?? ''}`,
     kind,
     direction,
-    amount: amountText === null ? null : parseAmount(amountText),
-    asset:
-      record.asset_type === undefined || record.asset_type === 'native'
-        ? null
-        : { code: record.asset_code ?? '', issuer: record.asset_issuer ?? '' },
+    amount: amountOrNull(amountText ?? undefined),
+    asset,
     counterparty,
+    path,
+    swap: path !== null && record.from !== undefined && record.from === record.to,
     txHash: record.transaction_hash ?? '',
     createdAt: record.created_at ?? '',
   }

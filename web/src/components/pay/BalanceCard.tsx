@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatAmount } from "@/aevum/money";
 import { networkConfig, useStellarNetwork } from "@/aevum/network";
 import { useAccount, usePaymentHistory } from "@/aevum/queries/useChain";
+import type { AssetRef } from "@/aevum/stellar/account";
 import type { HistoryEntry } from "@/aevum/stellar/history";
 import { useCavosAdapter } from "@/aevum/wallet/useCavosAdapter";
 import { ReceiveIcon, TrendIcon, WalletIcon } from "./icons";
@@ -22,12 +23,39 @@ const RANGES = {
 type RangeKey = keyof typeof RANGES;
 const ranges = Object.keys(RANGES) as RangeKey[];
 
-function flowBuckets(entries: HistoryEntry[], days: number): number[] {
+interface Flow {
+  entry: HistoryEntry;
+  delta: bigint;
+}
+
+/**
+ * What one entry did to this account's dollar balance.
+ *
+ * A swap moves two assets at once, so the entry's own amount is only half the
+ * story: a sale of USDC for XLM reports the XLM it landed, and reading that as
+ * the amount would drop the dollars that left. Each leg counts only when it is
+ * the dollar asset, and only the sent leg counts when we are the sender.
+ */
+function usdcFlow(entry: HistoryEntry, dollar: AssetRef): bigint {
+  const isDollar = (asset: AssetRef | null) =>
+    asset !== null && asset.code === dollar.code && asset.issuer === dollar.issuer;
+
+  if (entry.path !== null) {
+    let delta = 0n;
+    if (entry.direction === "out" && isDollar(entry.path.sent.asset)) delta -= entry.path.sent.amount ?? 0n;
+    if (isDollar(entry.path.received.asset)) delta += entry.path.received.amount ?? 0n;
+    return delta;
+  }
+
+  if (!isDollar(entry.asset) || entry.amount === null) return 0n;
+  return entry.direction === "in" ? entry.amount : -entry.amount;
+}
+
+function flowBuckets(entries: Flow[], days: number): number[] {
   const stamped = entries
-    .filter((entry) => entry.amount !== null)
     .map((entry) => ({
-      at: Math.floor(new Date(entry.createdAt).getTime() / 1000),
-      value: Number(entry.direction === "in" ? entry.amount! : -entry.amount!) / 1e7,
+      at: Math.floor(new Date(entry.entry.createdAt).getTime() / 1000),
+      value: Number(entry.delta) / 1e7,
     }))
     .filter((entry) => Number.isFinite(entry.at));
   if (stamped.length === 0) return [];
@@ -119,24 +147,17 @@ export function BalanceCard() {
     ready: null,
   };
 
-  const payments = useMemo(() => {
+  const flows = useMemo<Flow[]>(() => {
+    const dollar: AssetRef = { code: net.usdc.code, issuer: net.usdc.issuer };
     const pages = history.data?.pages ?? [];
-    return pages.flatMap((page) =>
-      page.entries.filter(
-        (entry) =>
-          entry.amount !== null &&
-          entry.asset !== null &&
-          entry.asset.code === net.usdc.code &&
-          entry.asset.issuer === net.usdc.issuer,
-      ),
-    );
+    return pages
+      .flatMap((page) => page.entries)
+      .map((entry) => ({ entry, delta: usdcFlow(entry, dollar) }))
+      .filter((flow) => flow.delta !== 0n);
   }, [history.data, net.usdc.code, net.usdc.issuer]);
 
-  const flowTotal = payments.reduce(
-    (sum, entry) => sum + (entry.direction === "in" ? entry.amount! : -entry.amount!),
-    0n,
-  );
-  const flowValues = useMemo(() => flowBuckets(payments, RANGES[range].days), [payments, range]);
+  const flowTotal = flows.reduce((sum, flow) => sum + flow.delta, 0n);
+  const flowValues = useMemo(() => flowBuckets(flows, RANGES[range].days), [flows, range]);
   const flowCaption = RANGES[range].caption;
   const onFlow = view === "flow";
   const readingFlow = history.isPending || account.isPending;

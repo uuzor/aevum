@@ -9,6 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { Horizon, Keypair } from '@stellar/stellar-sdk'
 import { findBalance, loadAccount, type AssetRef } from '../web/src/aevum/stellar/account.ts'
+import { listPayments } from '../web/src/aevum/stellar/history.ts'
 import { describeHorizonError, prepareContext, signAndSubmit } from '../web/src/aevum/stellar/execute.ts'
 import { buildSwap, quoteSwap, submitSwap } from '../web/src/aevum/stellar/swap.ts'
 import { KeypairWalletAdapter } from '../web/src/aevum/stellar/wallet.ts'
@@ -106,14 +107,33 @@ pass('5 USDC bought XLM on the same book', {
   floor: sell.quote.minimumReceive,
 })
 
-// 4. No route is a normal answer, not a crash: nothing here quotes AQUA.
+// 4. The activity feed has to read that transaction as a swap, not as a payment
+//    to itself: it carries two assets, and neither amount describes it alone.
+const feed = await listPayments(address, { limit: 10 })
+const recorded = feed.entries.find((entry) => entry.txHash === buy.hash)
+assert(recorded !== undefined, 'the swap is missing from the payment history')
+assert(recorded.swap, 'the history did not classify the swap as a swap')
+assert(recorded.path !== null, 'the history kept no legs for the swap')
+const sentLeg = recorded.path.sent
+const receivedLeg = recorded.path.received
+assert(sentLeg.asset === null, 'the sent leg should be XLM')
+assert(sentLeg.amount === parseAmount('10'), 'the sent leg is not 10 XLM')
+assert(receivedLeg.amount === buy.received, 'the received leg is not what the ledger says arrived')
+assert(receivedLeg.asset?.code === 'USDC', 'the received leg should be USDC')
+pass('the activity feed reports the swap with both legs', {
+  kind: recorded.kind,
+  sent: `${toDecimalString(sentLeg.amount)} ${sentLeg.asset?.code ?? 'XLM'}`,
+  received: `${toDecimalString(receivedLeg.amount)} ${receivedLeg.asset?.code ?? 'XLM'}`,
+})
+
+// 5. No route is a normal answer, not a crash: nothing here quotes AQUA.
 await expectFailure(
   'an asset with no market reports no path',
   () => submitSwap({ wallet, source: address, send: null, receive: MAINNET_AQUA, sendAmount: parseAmount('1') }),
   /no path/,
 )
 
-// 5. The trustline is checked before the wallet is asked to sign anything.
+// 6. The trustline is checked before the wallet is asked to sign anything.
 const fresh = Keypair.random()
 await fetch(`${FRIENDBOT}?addr=${fresh.publicKey()}`)
 await loadAccount(fresh.publicKey())
@@ -130,7 +150,7 @@ await expectFailure(
   /no trustline for USDC/,
 )
 
-// 6. A floor above the market is rejected, and the error says what to do.
+// 7. A floor above the market is rejected, and the error says what to do.
 const q6 = await quoteSwap(server, { send: null, receive: usdc, sendAmount: '5' })
 const impossible = { ...q6, minimumReceive: toDecimalString(parseAmount(q6.expectedReceive) * 2n) }
 const context = await prepareContext(address)
@@ -145,7 +165,7 @@ try {
 }
 assert(rejected, 'a floor above the market was accepted')
 
-// 7. Swapping an asset for itself is a caller bug, caught before the network.
+// 8. Swapping an asset for itself is a caller bug, caught before the network.
 await expectFailure(
   'swapping XLM for XLM is refused locally',
   () => submitSwap({ wallet, source: address, send: null, receive: null, sendAmount: parseAmount('1') }),
@@ -154,5 +174,5 @@ await expectFailure(
 
 const end = await loadAccount(address)
 console.log(
-  `\nall seven checks passed - XLM ${toDecimalString(findBalance(end, null))}, USDC ${toDecimalString(findBalance(end, usdc))}`,
+  `\nall eight checks passed - XLM ${toDecimalString(findBalance(end, null))}, USDC ${toDecimalString(findBalance(end, usdc))}`,
 )
