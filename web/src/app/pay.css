@@ -1037,6 +1037,17 @@
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
 }
 
+.pay-av.token {
+  font-size: 17px;
+  letter-spacing: 0;
+}
+
+.pay-av.token.xlm {
+  background: linear-gradient(140deg, #33353d, #0d0e11);
+  color: #fff;
+  font-size: 20px;
+}
+
 .pay-av.icon {
   background: var(--pay-surface-3);
   color: var(--pay-sub);

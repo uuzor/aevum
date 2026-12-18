@@ -18,6 +18,8 @@ export const queryKeys = {
   account: (address: string) => ['chain', currentNetwork(), 'account', address] as const,
   history: (address: string) => ['chain', currentNetwork(), 'history', address] as const,
   fees: ['chain', currentNetwork(), 'fees'] as const,
+  price: (code: string, issuer: string | null) =>
+    ['chain', currentNetwork(), 'price', code, issuer] as const,
   ledger: ['chain', currentNetwork(), 'ledger'] as const,
   orderBook: (base: string, counter: string) =>
     ['chain', currentNetwork(), 'orderbook', base, counter] as const,
