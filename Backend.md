@@ -1406,3 +1406,21 @@ the fee whenever XLM is the asset received).
 The two directions print rates ~19x apart, which is the testnet book being stale rather than the
 engine being wrong: `strict-send` is consuming resting offers on both sides of an uncleared book. A
 swap screen has to show the rate and the USD value of both legs, or this looks like a bug.
+
+### 19.6 The widget, clicked through
+
+`/swap` renders the quote while signed out, so the first thing a visitor sees is a real rate rather
+than a sign-in wall. Signed in, the flow was driven through the browser on testnet (with a temporary
+local signer, deleted before the commit):
+
+- 100 XLM quoted **222.8560147 USDC** at 2.22856, floor 220.6274545, one hop;
+- clicking Swap produced `6be9b3dec21e…`, ledger 6315121, `successful: true`, fee charged 100 stroops,
+  one `path_payment_strict_send` from the account to itself for 100.0000000 → 222.8560147;
+- balances moved exactly: −100.00081 XLM (amount plus fee), +222.8560147 USDC, with no page reload.
+
+The states that were exercised and now hold: signed-out quoting, flip, insufficient funds, an
+unverified issuer found through search (twenty-five testnet impostors of AQUA; the banner names the
+code and the swap is still allowed), a missing trustline ("Add AQUA trustline" → real trustline →
+"No market for this pair"), and the receipt with its explorer link. `MAX` now keeps two fees of
+headroom, because a MAX that leaves exactly the reserve strands the account: the payer spent down to
+1.5 XLM this way and could not pay a fee until it was funded again.

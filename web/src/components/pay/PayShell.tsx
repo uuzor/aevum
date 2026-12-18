@@ -7,12 +7,13 @@ import { networkConfig, useStellarNetwork } from "@/aevum/network";
 import { AccountMenu } from "./AccountMenu";
 import { StellarNetworkSwitch } from "./StellarNetworkSwitch";
 import { usePay } from "@/lib/pay/store";
-import { ActivityIcon, HomeIcon, KeyIcon, SavingsIcon, SettingsIcon } from "./icons";
+import { ActivityIcon, HomeIcon, KeyIcon, SavingsIcon, SettingsIcon, SwapIcon } from "./icons";
 
 type IconType = (props: { size?: number }) => ReactNode;
 
 const nav: { href: string; label: string; icon: IconType; exact?: boolean }[] = [
   { href: "/", label: "Home", icon: HomeIcon, exact: true },
+  { href: "/swap", label: "Swap", icon: SwapIcon },
   { href: "/activity", label: "Activity", icon: ActivityIcon },
   { href: "/agents", label: "Agents", icon: KeyIcon },
   { href: "/savings", label: "Savings", icon: SavingsIcon },

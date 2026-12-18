@@ -132,6 +132,27 @@ pnpm refuses to relink it.
   43.2504226 XLM, so the two directions print rates ~19x apart and a round trip appears profitable.
   Path finding is eating resting offers that nobody has cleared; the engine follows the quote, and
   the swap screen has to show a rate and a USD value or those numbers look like a bug.
+- **The swap screen is `/swap`**, in the pay shell's nav, and it quotes while signed out —
+  path finding is public, so the rate is visible before anyone connects. The pay side accepts typed
+  amounts capped at what the account can actually spend (`balance - reserve - 2 fees`); the receive
+  side is read-only, because typing into it would need strict-receive paths. The floor for the
+  transaction is 1% (`SLIPPAGE_BPS = 100`), set on that page and not on the engine.
+- **MAX must leave fee headroom, not just the reserve.** A MAX that spends down to exactly
+  `balance - reserve - 1 fee` leaves the account unable to pay for the next transaction: it happened
+  on testnet (the payer ended with exactly 1.5 XLM against a 1.5 XLM reserve and could not transact
+  until it was funded). The page subtracts two fees for that reason.
+- The widget's state machine is ordered on purpose: sign-in, then same-asset, then amount, then
+  funds, then a **missing receive trustline** (which renders as "Add EURC trustline" and calls
+  `useAddTrustline`, because a swap into an asset you have no trustline for would fail after thanks),
+  then no route, then the quote, then submit. The CTA label *is* the reason it is disabled; there is
+  no generic "Swap" button that fails when clicked.
+- An asset outside `catalog.ts` gets an amber banner naming it, and the swap stays possible. That is
+  the product decision: verified assets are highlighted, unverified ones are allowed and labelled,
+  never silently blocked.
+- **Any browser click-through of a write flow needs a temporary signer**, because the committed app
+  signs only through Cavos. The pattern used once: a dev-only `POST /api/dev-sign` that signs with
+  `secrets/stellar-payer.json`, plus a dev branch in `useCavosAdapter` — then delete both. Nothing of
+  that is committed; the swap page in `main` signs only through the wallet.
 - Root `npx tsc --noEmit` already fails on `web/**` (TS2835, extensionless imports under nodenext,
   via the smoke scripts that import web modules). Web code is typechecked with `cd web && npx tsc
   --noEmit`; that is the check that must pass.

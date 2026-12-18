@@ -72,6 +72,7 @@ export function useSwapQuote(input: {
   sendAmount: string;
   slippageBps?: number;
   enabled?: boolean;
+  refetchInterval?: number;
 }) {
   return useQuery<SwapQuote>({
     queryKey: ["chain", currentNetwork(), "swap-quote", input.send, input.receive, input.sendAmount, input.slippageBps ?? 100],
@@ -85,6 +86,7 @@ export function useSwapQuote(input: {
     enabled: (input.enabled ?? true) && input.sendAmount !== "" && Number(input.sendAmount) > 0,
     // A DEX quote is only good for a moment.
     staleTime: 5_000,
+    refetchInterval: input.refetchInterval ?? 10_000,
   });
 }
 
