@@ -1385,3 +1385,24 @@ Next.js with wagmi/viem, which signs EVM transactions and cannot sign this.
 
 A `POST /swap/quote` route is not built. It would be a thin wrapper over `quoteSwap`, and its value
 is caching and rate limiting rather than logic.
+
+### 19.5 The browser engine, built
+
+`web/src/aevum/stellar/swap.ts` now carries the full write path — `quoteSwap`, `buildSwap` and
+`submitSwap` — and `useExecuteSwap` calls `submitSwap` rather than building its own envelope, so the
+hook, the page and `npm run swap:smoke` run one implementation. Two corrections came with it: the
+best route is chosen by comparing stroops rather than floats, and the fill is read back from
+`/transactions/{hash}/operations` rather than inferred from a balance delta (the delta is short by
+the fee whenever XLM is the asset received).
+
+`npm run swap:smoke` on testnet, seven checks, all passing:
+
+- 10 XLM → **22.2944504 USDC**, floor 22.0715058, hash `9ee12af3…`, ledger 6315015;
+- 5 USDC → **43.2504226 XLM**, floor 42.8179183, hash `3ff5e7e4…`, ledger 6315016;
+- AQUA (verified on mainnet, absent here) → `no path`; a fresh account → `no trustline for USDC`
+  before any signature; a floor above the market → `op_under_dest_min` and "the price moved past
+  your minimum — quote again"; XLM for XLM → refused locally.
+
+The two directions print rates ~19x apart, which is the testnet book being stale rather than the
+engine being wrong: `strict-send` is consuming resting offers on both sides of an uncleared book. A
+swap screen has to show the rate and the USD value of both legs, or this looks like a bug.

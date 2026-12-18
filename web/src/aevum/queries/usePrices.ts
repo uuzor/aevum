@@ -30,7 +30,7 @@ export function useTokenPrice(asset: AssetRef | null): TokenPrice {
 
   const quote = useQuery({
     queryKey: queryKeys.price(asset?.code ?? "native", asset?.issuer ?? null),
-    queryFn: () => quoteSwap(server(), { send: toAsset(asset), receive: toAsset(dollar), sendAmount: PROBE }),
+    queryFn: () => quoteSwap(server(), { send: asset, receive: dollar, sendAmount: PROBE }),
     enabled: !isDollar,
     staleTime: 30_000,
     refetchInterval: 60_000,

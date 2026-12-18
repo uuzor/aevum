@@ -8,14 +8,12 @@
  * because it trains the user to approve without reading.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Horizon } from "@stellar/stellar-sdk";
 import { type AssetRef } from "../stellar/account";
 import { prepareContext, signAndSubmit, type SubmittedTransaction } from "../stellar/execute";
-import { currentNetwork, networkConfig } from "../network";
+import { currentNetwork } from "../network";
 import { buildTrustlineChange } from "../stellar/payments";
 import { submitTransfer, type TransferResult } from "../stellar/transfer";
-import { toAsset } from "../stellar/build";
-import { buildSwapTransaction, quoteSwap, type SwapQuote } from "../stellar/swap";
+import { quoteSwap, submitSwap, type SwapQuote, type SwapResult } from "../stellar/swap";
 import { server } from "../stellar/horizon";
 import type { WalletAdapter } from "../stellar/wallet";
 import { queryKeys } from "./keys";
@@ -79,8 +77,8 @@ export function useSwapQuote(input: {
     queryKey: ["chain", currentNetwork(), "swap-quote", input.send, input.receive, input.sendAmount, input.slippageBps ?? 100],
     queryFn: () =>
       quoteSwap(server(), {
-        send: toAsset(input.send),
-        receive: toAsset(input.receive),
+        send: input.send,
+        receive: input.receive,
         sendAmount: input.sendAmount,
         ...(input.slippageBps === undefined ? {} : { slippageBps: input.slippageBps }),
       }),
@@ -90,22 +88,19 @@ export function useSwapQuote(input: {
   });
 }
 
-/** Executes an already-quoted swap. The user signs the exact envelope quoted. */
+/** Runs a swap through the same path the smoke test uses, re-quoting at submit. */
 export function useExecuteSwap(signer: Signer) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (quote: SwapQuote): Promise<SubmittedTransaction> => {
+    mutationFn: async (input: {
+      send: AssetRef | null;
+      receive: AssetRef | null;
+      sendAmount: bigint;
+      slippageBps?: number;
+    }): Promise<SwapResult> => {
       const { wallet, address } = requireSigner(signer);
-      const context = await prepareContext(address);
-      const xdr = buildSwapTransaction({
-        account: context.account as unknown as Horizon.AccountResponse,
-        destination: address,
-        quote,
-        networkPassphrase: networkConfig().networkPassphrase,
-        ...(context.fee === undefined ? {} : { fee: context.fee.toString() }),
-      });
-      return signAndSubmit({ xdr, wallet });
+      return submitSwap({ ...input, source: address, wallet });
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.account(signer.address ?? "none") });

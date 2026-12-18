@@ -117,6 +117,24 @@ pnpm refuses to relink it.
   (12,819, `mykobo.co`, org "MYKOBO") is not Circle's, and Circle's own toml names `GDHU6WRG…`. When
   `circle-assets.com`, `goldmansachs.ripplebank.si` and `blackrock.com.se` all ship working tomls, the
   only check that means anything is reading the issuer's block and comparing the address.
+- **Swaps have one write path too.** `web/src/aevum/stellar/swap.ts` exposes `quoteSwap` (path
+  finding, never the order book), `buildSwap` (unsigned envelope) and `submitSwap` (quote, preflight,
+  sign, submit, then read the fill back from the ledger's operations). `submitSwap` pins the
+  destination to the source — a swap is a path payment to yourself, and a caller that passes its own
+  destination is gifting the output. It also quotes internally instead of trusting a caller's quote,
+  so the envelope signed is priced at submit time; `destMin` is what protects the user, not the
+  number on screen. `useExecuteSwap` calls it, so the hook and `npm run swap:smoke` run the same code.
+- The fill comes from `/transactions/{hash}/operations`, not from a balance delta: a balance delta on
+  the received side is wrong when XLM is received, because the fee is paid in XLM too. Proven on
+  testnet — `npm run swap:smoke` prints seven PASS lines with hashes, covering both directions, the
+  1%-rounded-down floor, no-route, a missing trustline, `op_under_dest_min` and the same-asset guard.
+- Testnet's book is asymmetric and stale: 10 XLM bought 22.2944504 USDC while 5 USDC bought
+  43.2504226 XLM, so the two directions print rates ~19x apart and a round trip appears profitable.
+  Path finding is eating resting offers that nobody has cleared; the engine follows the quote, and
+  the swap screen has to show a rate and a USD value or those numbers look like a bug.
+- Root `npx tsc --noEmit` already fails on `web/**` (TS2835, extensionless imports under nodenext,
+  via the smoke scripts that import web modules). Web code is typechecked with `cd web && npx tsc
+  --noEmit`; that is the check that must pass.
 - There is no tokenized equity on Stellar, verified or liquid. Every stock ticker that exists
   (TSLA, AAPL, NVDA, MSFT, AMZN, SPY, QQQ, COIN, MSTR) is an impostor issuer: `nasdaqstellar.org`
   serves a certificate for another host, `blackrock.com.se` does not resolve, `xstocks.xai.trading`
