@@ -8,13 +8,14 @@
  * because it trains the user to approve without reading.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { parseAmount } from "../money";
 import { type AssetRef } from "../stellar/account";
 import { prepareContext, signAndSubmit, type SubmittedTransaction } from "../stellar/execute";
 import { currentNetwork } from "../network";
 import { buildTrustlineChange } from "../stellar/payments";
 import { submitTransfer, type TransferResult } from "../stellar/transfer";
-import { quoteSwap, submitSwap, type SwapQuote, type SwapResult } from "../stellar/swap";
-import { server } from "../stellar/horizon";
+import { quoteRoute, submitRoute, type RouteQuote, type SwapEngine } from "../stellar/route";
+import { type SwapResult } from "../stellar/swap";
 import type { WalletAdapter } from "../stellar/wallet";
 import { queryKeys } from "./keys";
 
@@ -74,14 +75,14 @@ export function useSwapQuote(input: {
   enabled?: boolean;
   refetchInterval?: number;
 }) {
-  return useQuery<SwapQuote>({
+  return useQuery<RouteQuote>({
     queryKey: ["chain", currentNetwork(), "swap-quote", input.send, input.receive, input.sendAmount, input.slippageBps ?? 100],
     queryFn: () =>
-      quoteSwap(server(), {
+      quoteRoute({
         send: input.send,
         receive: input.receive,
-        sendAmount: input.sendAmount,
-        ...(input.slippageBps === undefined ? {} : { slippageBps: input.slippageBps }),
+        sendAmount: parseAmount(input.sendAmount),
+        slippageBps: input.slippageBps ?? 100,
       }),
     enabled: (input.enabled ?? true) && input.sendAmount !== "" && Number(input.sendAmount) > 0,
     // A DEX quote is only good for a moment.
@@ -100,9 +101,19 @@ export function useExecuteSwap(signer: Signer) {
       receive: AssetRef | null;
       sendAmount: bigint;
       slippageBps?: number;
+      /** Which engine quoted the route the user is looking at. */
+      engine?: SwapEngine;
     }): Promise<SwapResult> => {
       const { wallet, address } = requireSigner(signer);
-      return submitSwap({ ...input, source: address, wallet });
+      return submitRoute({
+        send: input.send,
+        receive: input.receive,
+        sendAmount: input.sendAmount,
+        slippageBps: input.slippageBps ?? 100,
+        engine: input.engine ?? "sdex",
+        source: address,
+        wallet,
+      });
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.account(signer.address ?? "none") });

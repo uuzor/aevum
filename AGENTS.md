@@ -107,9 +107,13 @@ pnpm refuses to relink it.
   `.pay-chips button`). A bare `.pay-chip` class silently loses its outline.
 - **A code is not an identity.** `web/src/aevum/stellar/catalog.ts` matches on `code + issuer` against
   issuers verified by `home_domain` and `stellar.toml`, and everything else renders as "Unverified"
-  in amber. This is not decoration. The catalog holds six mainnet tokens — USDC and EURC (Circle),
-  AUDD (`audd.digital`), GYEN (`stablecoin.z.com`), USDY (`ondo.finance`), BENJI
-  (`franklintempleton.com`) — plus AQUA (`aqua.network`) and testnet USDC.
+  in amber. This is not decoration. The catalog holds twelve mainnet tokens — USDC and EURC
+  (Circle), PYUSD (`token-metadata.paxos.com`), MGUSD (`mgusd.moneygram.com`), AUDD (`audd.digital`),
+  GYEN (`stablecoin.z.com`), USDY (`ondo.finance`), CETES/USTRY/TESOURO (all `etherfuse.com`), BENJI
+  (`franklintempleton.com`) — plus AQUA (`aqua.network`) and testnet USDC. A fund earns its row by two
+  tests, not one: its issuer's toml names it, and the DEX returns a quote for 10 units against USDC.
+  EUROB passes the first and fails the second (the quote implies ~$0.03 for a euro bond fund), so it
+  stays out; MGUSD passes the first and has no quote yet, which the row shows as "no quote".
 - `proof: 'toml'` means the issuer's account publishes a `home_domain` whose `[[CURRENCIES]]` block
   names both the code and the issuer address; `proof: 'known'` means the domain merely names the
   account, which is only true of testnet USDC (`centre.io` lists Circle's mainnet account, not
@@ -167,14 +171,19 @@ pnpm refuses to relink it.
 - Root `npx tsc --noEmit` already fails on `web/**` (TS2835, extensionless imports under nodenext,
   via the smoke scripts that import web modules). Web code is typechecked with `cd web && npx tsc
   --noEmit`; that is the check that must pass.
-- There is no tokenized equity on Stellar, verified or liquid. Every stock ticker that exists
-  (TSLA, AAPL, NVDA, MSFT, AMZN, SPY, QQQ, COIN, MSTR) is an impostor issuer: `nasdaqstellar.org`
-  serves a certificate for another host, `blackrock.com.se` does not resolve, `xstocks.xai.trading`
-  names itself as its own organisation, and the books we sampled have asks and no bids. Tokenized
-  equities do trade on Solana, Ethereum, Arbitrum and Base (xStocks) and Avalanche (Dinari), none of
-  which settle on Stellar. What Stellar does have is funds: BENJI ($1,413 accounts) and USDY (3,459
-  accounts, and $541M of Ondo's TVL). So the Stocks tab explains this instead of inventing rows, and
-  any future stock feature needs a verified issuer here before it needs a UI.
+- There is exactly one tokenized equity product on Stellar, and nothing here can hold or trade it.
+  JQQQ is the Janus Henderson Nasdaq-100 Index Fund, issued through Centrifuge as a Soroban token
+  (`CAQYPRTX2…ISRFEK`, 18 dp, 5,000,001.75 units outstanding, on-chain name
+  `JanusHendersonNASDAQ-100IndexFund`). It has no classic issuer, so no trustline and no order book;
+  it ships `allow_user`/`disallow_user`/`pause`/`force_transfer`, so an account must be approved
+  before it can receive one; and nothing prices it — Aquarius answers `400 does not exist` and
+  Reflector has no feed for it. Every other stock ticker (TSLA, AAPL, NVDA, MSFT, AMZN, SPY, QQQ,
+  COIN, MSTR) is an impostor issuer: `nasdaqstellar.org` serves a certificate for another host,
+  `blackrock.com.se` does not resolve, `xstocks.xai.trading` names itself as its own organisation,
+  and the books we sampled have asks and no bids. Tokenized equities do trade on Solana, Ethereum,
+  Arbitrum and Base (xStocks) and Avalanche (Dinari), none of which settle on Stellar. What Stellar
+  does have, and what the catalog now offers, is funds: BENJI, USDY and the three Etherfuse
+  sovereign-debt bonds. The Stocks tab explains all of this instead of inventing rows.
 - The header's account control is `AccountMenu`: a sign-in button while signed out, and once signed in
   a menu with the Cavos identity (name, then email), the XLM that is actually spendable (balance minus
   the reserve), the address with a copy button, and sign out. It is the only sign-out in the app.
@@ -214,9 +223,76 @@ pnpm refuses to relink it.
   weight on the account. A wallet that signs raw bytes authenticates under neither.
 - Next 16 dev needs `allowedDevOrigins` for the runtime proxy host, or nothing hydrates.
 
+## Swap fees (Aquarius provider-fee collector)
+- A classic `pathPaymentStrictSend` cannot charge a fee, so an SDEX-only swap earns nothing. Fees
+  come from Aquarius: `web/src/aevum/stellar/aquarius.ts` routes through their AMMs and a
+  provider-fee collector — a contract deployed once per network from their factory (testnet
+  `CCXU6S2P…`, mainnet `CA4Q2T6…`, both preset in `@aquariusdefi/sdk` 0.8.3).
+- `web/src/aevum/stellar/route.ts` is the only chooser: it quotes the SDEX path and the Aquarius
+  route, compares **net** outputs in stroops, and returns `engine` plus `fee`. `quoteRoute` /
+  `submitRoute` are what `useSwapQuote` / `useExecuteSwap` call; nothing else picks an engine.
+- An Aquarius quote with `providerFee` is already net of the fee (measured exactly on testnet: 50
+  XLM → 24.4363990 gross, 24.3630898 net, 0.0733092 fee = 30 bps). `feeOn()` inverts that with a
+  ceiling so the fee on screen is never understated by a stroop.
+- Its auth entries are `sorobanCredentialsSourceAccount`, so the wallet only signs the envelope. That
+  is why a Cavos account works with the SDK's wallet-shaped `Signer` (`publicKey()` + `sign(xdr)`):
+  no `secret()`, no detached auth entry. `signAuthEntry` is only needed by limit orders.
+- Config: `NEXT_PUBLIC_AQUA_FEE_COLLECTOR` (unset = SDEX only, fee 0), `NEXT_PUBLIC_AQUA_FEE_BPS`
+  (default 30, capped at 200), `NEXT_PUBLIC_SWAP_ENGINE` (`best` | `aquarius` | `sdex`). A
+  collector's `fee_destination` is immutable and its `maxFeeFraction` is fixed at deploy, so keep
+  the bps at or below the cap.
+- Deployed testnet collector `CA45VG7POG7ILYFI72WU6DNTBP5LEC7ELJCOBC7IR2ROUFYR27JD2WXW`, paying the
+  repo payer `GCZLMO2D…`, cap 0.3%. Operate it with `npm run collector:deploy|status|claim`.
+- Testnet SDEX prices are off-market (2.23 USDC/XLM against Aquarius's 0.49), so `best` never picks
+  the fee leg there; `web/.env.local` pins `aquarius` for that reason. Mainnet should run `best`.
+- Price impact is measured against an SDEX mid (`useTokenPrice`), so it is suppressed on the Aquarius
+  leg: mixing venues there reports a venue spread as a bad fill.
+- Known gap: Activity reads Horizon `/payments`, and a Soroban swap is not one, so an Aquarius swap
+  reaches no feed yet. The receipt and its explorer link are the record; accrued fees are
+  `npm run collector:status`.
+
 ## Verification habits
 `npx tsc --noEmit` in `web/` and at the root; `npm run auth:smoke`, `npm run wallets:smoke`,
-`npm run ramp:smoke`, `npm run send:smoke` and `npm run db:smoke` at the root. `send:smoke` imports
+`npm run ramp:smoke`, `npm run send:smoke`, `npm run swap:smoke`, `npm run aqua:smoke` and
+`npm run db:smoke` at the root. `send:smoke` imports
 the web modules themselves, which is why it runs through `scripts/ts-resolve.mjs`: Node does not
 resolve the extensionless imports that Next does.
 Live proofs are expected: testnet Horizon reads, real ledger numbers, not mocks.
+
+## Merchant pay, scanner and saved payout accounts
+- Scan is one entry point: `web/src/aevum/pay/scan.ts` classifies a payload and returns a route.
+  `G…` → `/send?to=`, `web+stellar:pay?…` → `/send?to=&amount=&memo=`, an EMVCo code
+  (`000201…`) → `/pay?qr=`, anything else is refused in the sheet. `ScanSheet` starts the camera
+  only on a tap, decodes with `BarcodeDetector` when it exists, and always offers paste and image
+  upload — desktop and a denied permission are the normal case, not the exception. The header
+  button that opens it lives in `PayShell`.
+- `/pay` (in the `(pay)` group) is the merchant screen: `POST /ramp/quote { qrString, amount? }`
+  → `POST /ramp/orders { quoteId }` → sign the XDR → `POST /ramp/orders/:id/verify`. It quotes on
+  a button press, not on every keystroke, because each quote is a vendor call and dies in 120s;
+  an expired rate disables the pay button instead of letting a stale number reach a signature.
+- The vendor's quote really carries `qrInfo.beneficiaryName`, `qrInfo.accountNumber` and
+  `qrInfo.detailedQrInfo.bankName` (verified live). The pay screen shows them: a decoded name is
+  the payer's only defence against a swapped code.
+- Saved beneficiaries: `008_payout_accounts.sql`, `src/db/repositories/payout_accounts.ts`,
+  `listPayoutAccounts` / `savePayoutAccount` / `removePayoutAccount` /
+  `makePayoutAccountDefault` in `src/ramp/service.ts`, routes under `/ramp/payout-accounts`.
+  `sellQuote` takes `payoutAccountId` **or** the raw trio via `resolveDestination`; a foreign id
+  is a 404 so ids cannot be probed.
+- **The full account number never leaves the database on a read route.** Every view masks it to
+  `•••• 1234`, including the quote and order payloads. `scripts/offramp_smoke.ts` asserts the
+  mask, so do not "restore" the raw number to make an old assertion pass.
+- `scripts/payout_accounts_smoke.ts` covers ownership, masking, the single-default rule and an
+  upsert a double submit cannot duplicate.
+- Known drift, older than this work: root `npx tsc --noEmit` reports nine errors in
+  `scripts/send_smoke.ts` and `scripts/swap_smoke.ts` — `Asset.getIssuer()` is `string |
+  undefined`, and `TransferResult`/`SwapResult` are read for `hash`/`ledger` that the web types no
+  longer expose at the top level. `src/` and `web/` are clean, and those two scripts still fail
+  typecheck at the commit this was written on.
+- Light/dark lives on `<html data-pay-theme>` and nowhere else: `src/app/layout.tsx` runs an
+  inline script before paint (stored choice, else `prefers-color-scheme`), `pay.css` keys the light
+  palette off `[data-pay-theme="light"] .pay`, and `setTheme` in `src/lib/pay/store.tsx` writes the
+  attribute plus `localStorage["aevum-pay-theme"]`. The header toggle is `components/pay/ThemeToggle.tsx`.
+  Do not put `data-theme` back on the `.pay` wrapper: pages without the pay shell (`send`, `bank`,
+  `receive`) have no store to read it from and would stay dark.
+  `<html>` carries `suppressHydrationWarning` for that attribute alone; removing it brings back a
+  real React mismatch warning.

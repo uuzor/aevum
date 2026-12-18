@@ -52,6 +52,23 @@ export interface RampPayout {
   beneficiaryName: string | null
 }
 
+/**
+ * A saved beneficiary account. The full number stays here; every read route
+ * masks it, because a browser fingerprint of a bank account is a liability the
+ * user did not ask for.
+ */
+export interface PayoutAccountRow {
+  id: string
+  owner_address: string
+  country: string
+  bank_code: string
+  account_number: string
+  beneficiary_name: string | null
+  is_default: boolean
+  created_at: Date
+  updated_at: Date
+}
+
 export interface RampQuoteRow {
   id: string
   owner_address: string

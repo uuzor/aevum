@@ -20,9 +20,15 @@
     "stellar:payer": "node --env-file-if-exists=.env scripts/stellar_payer.ts",
     "offramp:smoke": "node --env-file-if-exists=.env scripts/offramp_smoke.ts",
     "send:smoke": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=web/.env.local scripts/send_smoke.ts",
-    "swap:smoke": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=web/.env.local scripts/swap_smoke.ts"
+    "swap:smoke": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=web/.env.local scripts/swap_smoke.ts",
+    "payout:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/payout_accounts_smoke.ts",
+    "collector:deploy": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/aqua_collector.ts deploy",
+    "collector:status": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/aqua_collector.ts status",
+    "collector:claim": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/aqua_collector.ts claim",
+    "aqua:smoke": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=web/.env.local scripts/aqua_route_smoke.ts"
   },
   "dependencies": {
+    "@aquariusdefi/sdk": "^0.8.3",
     "@cavos/kit": "^0.7.1",
     "@fastify/cors": "^11.4.3",
     "@gaian-network/sdk": "^2.0.0",

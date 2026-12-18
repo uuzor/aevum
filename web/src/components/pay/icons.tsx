@@ -136,6 +136,21 @@ export const KeyIcon = icon(
     <path d="m17.5 6 2 2" />
   </>,
 );
+export const ScanIcon = icon(
+  <>
+    <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+    <path d="M4 12h16" />
+  </>,
+);
+
+export const TrashIcon = icon(
+  <>
+    <path d="M4 7h16M10 11v6M14 11v6" />
+    <path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" />
+    <path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2" />
+  </>,
+);
+
 export const AlertIcon = icon(
   <>
     <path d="M12 4.5 21 20H3L12 4.5Z" />
@@ -164,3 +179,12 @@ export const LockIcon = icon(
     <path d="M8 10V7.5a4 4 0 0 1 8 0V10" />
   </>,
 );
+
+export const SunIcon = icon(
+  <>
+    <circle cx="12" cy="12" r="4.2" />
+    <path d="M12 2.6v2.2M12 19.2v2.2M4.4 4.4l1.6 1.6M18 18l1.6 1.6M2.6 12h2.2M19.2 12h2.2M4.4 19.6 6 18M18 6l1.6-1.6" />
+  </>,
+);
+
+export const MoonIcon = icon(<path d="M20.4 14.3A8.6 8.6 0 0 1 9.7 3.6a8.6 8.6 0 1 0 10.7 10.7Z" />);

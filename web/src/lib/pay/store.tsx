@@ -135,13 +135,16 @@ export function PayProvider({ children }: { children: ReactNode }) {
     },
   });
 
+  // The root layout's inline script has already resolved the theme before the
+  // first paint, so the store adopts it rather than deciding again.
   useEffect(() => {
-    const stored = window.localStorage.getItem("aevum-pay-theme");
-    if (stored === "light" || stored === "dark") setThemeState(stored);
+    const applied = document.documentElement.dataset.payTheme;
+    if (applied === "light" || applied === "dark") setThemeState(applied);
   }, []);
 
   const setTheme = useCallback((next: Theme) => {
     setThemeState(next);
+    document.documentElement.dataset.payTheme = next;
     window.localStorage.setItem("aevum-pay-theme", next);
   }, []);
 

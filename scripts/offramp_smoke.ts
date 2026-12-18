@@ -24,6 +24,8 @@ import { createWalletService } from '../src/wallets/service.ts'
 /** A Philippine bank BIN and account the sandbox accepts for a payout quote. */
 const PH_BANK_CODE = '010530000'
 const PH_ACCOUNT = '1234567890'
+/** Every read route masks the number; the last four are the account's name. */
+const PH_MASKED = '•••• 7890'
 
 const HORIZON = 'https://horizon-testnet.stellar.org'
 const KYC_DEADLINE_MS = 60_000
@@ -219,7 +221,7 @@ await check('a sell quote prices fiat out and names where it is paid', async () 
   assert(quote.fiatCurrency === 'PHP', `fiat currency ${String(quote.fiatCurrency)}`)
   assert(quote.settlementCurrency === 'USDC', `settlement ${String(quote.settlementCurrency)}`)
   const payout = quote.payout as Record<string, unknown>
-  assert(payout.accountNumber === PH_ACCOUNT, `payout account ${String(payout.accountNumber)}`)
+  assert(payout.accountNumber === PH_MASKED, `payout account ${String(payout.accountNumber)}`)
   assert(payout.bankCode === PH_BANK_CODE, `payout bank ${String(payout.bankCode)}`)
   assert(Number(quote.settlementAmount) > 0, 'settlement amount is not positive')
   return {
@@ -275,7 +277,7 @@ await check('the order carries the payout the quote named', async () => {
   assert(order.direction === 'off', `direction ${String(order.direction)}`)
   const payout = order.payout as Record<string, unknown>
   assert(payout !== null && typeof payout === 'object', 'no payout on the order')
-  assert(payout.accountNumber === PH_ACCOUNT, `account ${String(payout.accountNumber)}`)
+  assert(payout.accountNumber === PH_MASKED, `account ${String(payout.accountNumber)}`)
   assert(payout.bankCode === PH_BANK_CODE, `bank ${String(payout.bankCode)}`)
   return { direction: order.direction, account: payout.accountNumber }
 })
@@ -329,7 +331,7 @@ await check('the order reads back awaiting a deposit, still pointing at the bank
   const read = response.body?.order as Record<string, unknown>
   assert(read.statusLabel === 'awaiting_deposit', `status ${String(read.statusLabel)}`)
   assert(read.direction === 'off', `direction ${String(read.direction)}`)
-  assert((read.payout as Record<string, unknown>)?.accountNumber === PH_ACCOUNT, 'payout lost')
+  assert((read.payout as Record<string, unknown>)?.accountNumber === PH_MASKED, 'payout lost')
   return { statusLabel: read.statusLabel, direction: read.direction }
 })
 
@@ -341,7 +343,7 @@ await check('the feed shows the payout with the bank it pays', async () => {
   assert(mine !== undefined, 'the payout order is missing from the feed')
   assert(mine.direction === 'off', `direction ${String(mine.direction)}`)
   assert(
-    (mine.payout as Record<string, unknown>)?.accountNumber === PH_ACCOUNT,
+    (mine.payout as Record<string, unknown>)?.accountNumber === PH_MASKED,
     'the feed lost the payout account',
   )
   return { count: orders.length, first: orders[0]?.id }

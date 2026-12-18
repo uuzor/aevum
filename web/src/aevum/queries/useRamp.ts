@@ -4,6 +4,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { api } from "../api";
 import { newIdempotencyKey } from "../api/client";
 import type { RampOrderView, SellQuoteView } from "../api/types";
+import type { SavePayoutAccountInput } from "../api/endpoints";
 import { signAndSubmit } from "../stellar/execute";
 import type { WalletAdapter } from "../stellar/wallet";
 import { queryKeys } from "./keys";
@@ -54,11 +55,66 @@ export function useSellQuote() {
  * vendor about the hash; submitting without it leaves the order at
  * `awaiting_deposit` even though the money moved.
  */
+/** The saved accounts behind "send to my bank"; empty until the user saves one. */
+export function usePayoutAccounts() {
+  const session = useSession();
+
+  return useQuery({
+    queryKey: queryKeys.payoutAccounts,
+    queryFn: () => api.ramp.payoutAccounts(),
+    enabled: session !== null,
+  });
+}
+
+export function useSavePayoutAccount() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: SavePayoutAccountInput) => api.ramp.savePayoutAccount(input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.payoutAccounts });
+    },
+  });
+}
+
+export function useDeletePayoutAccount() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => api.ramp.removePayoutAccount(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.payoutAccounts });
+    },
+  });
+}
+
+export function useSetDefaultPayoutAccount() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => api.ramp.setDefaultPayoutAccount(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.payoutAccounts });
+    },
+  });
+}
+
+/**
+ * A merchant QR is quoted by Gaian, not by the DEX: the vendor knows the local
+ * amount and returns the USDC it settles for. The quote expires in 120 seconds,
+ * so the screen counts down rather than showing a number that may be stale.
+ */
+export function useOnRampQuote() {
+  return useMutation({
+    mutationFn: (input: { qrString: string; amount?: number }) => api.ramp.onRampQuote(input),
+  });
+}
+
 export function usePayRampOrder(wallet: WalletAdapter | null) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (input: { quote: SellQuoteView; horizonUrl: string }) => {
+    mutationFn: async (input: { quote: { quoteId: string }; horizonUrl: string }) => {
       if (wallet === null) throw new Error("connect a wallet first");
       const key = newIdempotencyKey();
       const { order } = await api.ramp.placeOrder(input.quote.quoteId, key);

@@ -3,7 +3,7 @@
 import { StrKey } from "@stellar/stellar-sdk";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatAmount, parseAmount } from "@/aevum/money";
 import { networkConfig, useStellarNetwork } from "@/aevum/network";
 import { useAccount, useFeeStats } from "@/aevum/queries/useChain";
@@ -47,6 +47,21 @@ export default function SendPage() {
   const [hash, setHash] = useState<string | null>(null);
   const [created, setCreated] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [memo, setMemo] = useState<string | null>(null);
+
+  // A scanned SEP-7 request or address arrives here as query parameters. Read
+  // them on mount rather than through `useSearchParams`, because this page has
+  // no Suspense boundary and a code that only exists on the client is not worth
+  // a static-render bailout. The token still has to be chosen, so `step` stays.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const to = (params.get("to") ?? "").trim();
+    const amountText = (params.get("amount") ?? "").trim();
+    const memoText = (params.get("memo") ?? "").trim();
+    if (StrKey.isValidEd25519PublicKey(to)) setTo(to);
+    if (AMOUNT_SHAPE.test(amountText) && amountText !== "") setRaw(amountText);
+    if (memoText !== "") setMemo(memoText.slice(0, 28));
+  }, []);
 
   // The list is what the account actually holds: native plus every trustline.
   const tokens = useMemo<Token[]>(() => {
@@ -115,7 +130,12 @@ export default function SendPage() {
     if (adapter === null || amount === null || token === null) return;
     setError(null);
     try {
-      const result = await send.mutateAsync({ destination, asset: token.asset, amount });
+      const result = await send.mutateAsync({
+        destination,
+        asset: token.asset,
+        amount,
+        ...(memo === null ? {} : { memo }),
+      });
       setHash(result.hash);
       setCreated(result.createdAccount);
       setStep("sent");

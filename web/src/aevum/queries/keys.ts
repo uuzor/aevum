@@ -12,6 +12,7 @@ export const queryKeys = {
   rampUser: ['ramp', 'user'] as const,
   rampOrders: (direction?: 'on' | 'off') => ['ramp', 'orders', direction ?? 'all'] as const,
   rampOrder: (id: string) => ['ramp', 'order', id] as const,
+  payoutAccounts: ['ramp', 'payout-accounts'] as const,
 
   // Horizon (chain). The network is part of every key: one address exists on
   // both chains, so without it a testnet balance would answer a mainnet query.

@@ -1,13 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useState, type ReactNode } from "react";
 import { networkConfig, useStellarNetwork } from "@/aevum/network";
 import { AccountMenu } from "./AccountMenu";
 import { StellarNetworkSwitch } from "./StellarNetworkSwitch";
-import { usePay } from "@/lib/pay/store";
-import { ActivityIcon, HomeIcon, KeyIcon, SavingsIcon, SettingsIcon, SwapIcon } from "./icons";
+import {
+  ActivityIcon,
+  HomeIcon,
+  KeyIcon,
+  SavingsIcon,
+  ScanIcon,
+  SettingsIcon,
+  SwapIcon,
+} from "./icons";
+import { ScanSheet } from "./ScanSheet";
+import { ThemeToggle } from "./ThemeToggle";
 
 type IconType = (props: { size?: number }) => ReactNode;
 
@@ -21,15 +30,16 @@ const nav: { href: string; label: string; icon: IconType; exact?: boolean }[] = 
 ];
 
 export function PayShell({ children }: { children: ReactNode }) {
-  const { theme } = usePay();
   const net = networkConfig(useStellarNetwork());
   const pathname = usePathname();
+  const router = useRouter();
+  const [scanning, setScanning] = useState(false);
 
   const active = (href: string, exact?: boolean) =>
     exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 
   return (
-    <div className="pay" data-theme={theme}>
+    <div className="pay">
       <a className="skip-link" href="#pay-main">
         Skip to content
       </a>
@@ -68,7 +78,19 @@ export function PayShell({ children }: { children: ReactNode }) {
               <span>Aevum Pay</span>
             </Link>
             <div className="pay-top-end">
+              {/* Scan is one tap from anywhere, because paying a merchant is
+                  the thing people open this app to do. */}
+              <button
+                type="button"
+                className="pay-ib sm"
+                aria-label="Scan to pay"
+                title="Scan to pay"
+                onClick={() => setScanning(true)}
+              >
+                <ScanIcon size={18} />
+              </button>
               <StellarNetworkSwitch />
+              <ThemeToggle />
               <AccountMenu />
             </div>
           </header>
@@ -76,6 +98,14 @@ export function PayShell({ children }: { children: ReactNode }) {
           <div className="pay-body">{children}</div>
         </div>
       </div>
+
+      <ScanSheet
+        open={scanning}
+        onClose={() => setScanning(false)}
+        onDetected={(route) => {
+          if (route.href !== null) router.push(route.href);
+        }}
+      />
 
       <nav className="pay-tabs" aria-label="Primary">
         {nav.map(({ href, label, icon: Icon, exact }) => (

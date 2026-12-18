@@ -37,6 +37,9 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
   // Verifying an account is a vendor call per keystroke burst; the client should
   // verify once per account, not once per digit.
   const payoutVerifyPerOwner = createRateLimiter({ limit: 30, windowMs: WINDOW_MS })
+  // Saving an account also verifies it, so it shares that budget.
+  const payoutSavePerOwner = createRateLimiter({ limit: 20, windowMs: WINDOW_MS })
+  const payoutReadPerOwner = createRateLimiter({ limit: 120, windowMs: WINDOW_MS })
 
   app.post('/ramp/users', async (request, reply) => {
     const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
@@ -132,17 +135,63 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
     })
   })
 
+  app.get('/ramp/payout-accounts', async (request) => {
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    enforceRateLimit(payoutReadPerOwner, `owner:${session.address}`)
+
+    return { accounts: await deps.ramp.listPayoutAccounts(session.address) }
+  })
+
+  app.post('/ramp/payout-accounts', async (request, reply) => {
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    enforceRateLimit(payoutSavePerOwner, `owner:${session.address}`)
+
+    const body = asObject(request.body)
+    const { account, created } = await deps.ramp.savePayoutAccount(session.address, {
+      country: readCountry(body.country),
+      accountNumber: readAccountNumber(body.accountNumber),
+      bankCode: readBankCode(body.bankCode),
+      beneficiaryName: optionalString(body, 'beneficiaryName', 120),
+      isDefault: readBoolean(body.isDefault),
+    })
+    return reply.status(created ? 201 : 200).send({ account, created })
+  })
+
+  app.delete('/ramp/payout-accounts/:id', async (request, reply) => {
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    enforceRateLimit(payoutSavePerOwner, `owner:${session.address}`)
+
+    const { id } = request.params as { id: string }
+    await deps.ramp.removePayoutAccount(session.address, id)
+    return reply.status(204).send()
+  })
+
+  app.post('/ramp/payout-accounts/:id/default', async (request) => {
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    enforceRateLimit(payoutSavePerOwner, `owner:${session.address}`)
+
+    const { id } = request.params as { id: string }
+    return { account: await deps.ramp.makePayoutAccountDefault(session.address, id) }
+  })
+
   app.post('/ramp/sell/quote', async (request) => {
     const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
     enforceRateLimit(quotePerOwner, `owner:${session.address}`)
 
     const body = asObject(request.body)
+    // A saved account makes the raw fields optional: named row wins, and the
+    // service reads the number from the database rather than from the body.
+    const payoutAccountId = optionalString(body, 'payoutAccountId', 64)
     return deps.ramp.sellQuote(
       session.address,
       {
-        country: readCountry(body.country),
-        accountNumber: readAccountNumber(body.accountNumber),
-        bankCode: readBankCode(body.bankCode),
+        ...(payoutAccountId === undefined
+          ? {
+              country: readCountry(body.country),
+              accountNumber: readAccountNumber(body.accountNumber),
+              bankCode: readBankCode(body.bankCode),
+            }
+          : { payoutAccountId }),
         amount: readAmount(body.amount),
         chainId: readChainId(body.chainId),
         settlementCurrency: readSettlementCurrency(body.settlementCurrency),
@@ -203,6 +252,15 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
     const { id } = request.params as { id: string }
     return { order: await deps.ramp.order(session.address, id, session.network) }
   })
+}
+
+/** `isDefault` is a flag, so strings like "true" are refused rather than coerced. */
+function readBoolean(value: unknown): boolean | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'boolean') {
+    throw new ValidationError('isDefault', 'isDefault must be true or false')
+  }
+  return value
 }
 
 /**

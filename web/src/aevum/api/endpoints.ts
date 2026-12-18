@@ -14,6 +14,7 @@ import type {
   RampOrderPage,
   RampOrderView,
   RampUserView,
+  SavedPayoutAccount,
   SellQuoteView,
   SessionGrant,
   WalletView,
@@ -36,11 +37,21 @@ export interface PayoutDetails {
   bankCode: string
 }
 
-export interface SellQuoteInput extends PayoutDetails {
+export interface SellQuoteInput {
+  /** A saved account wins over the raw fields, and keeps the number off the wire. */
+  payoutAccountId?: string
+  country?: string
+  accountNumber?: string
+  bankCode?: string
   /** Major units, e.g. `1500` for 1,500 PHP. */
   amount: number
   chainId?: string
   settlementCurrency?: string
+}
+
+export interface SavePayoutAccountInput extends PayoutDetails {
+  beneficiaryName?: string
+  isDefault?: boolean
 }
 
 export interface OrderPageInput {
@@ -136,6 +147,29 @@ export function createApi(client: ApiClient) {
 
       checkPayoutAccount: (input: PayoutDetails): Promise<PayoutAccountCheck> =>
         client.post<PayoutAccountCheck>('/ramp/payout-accounts/verify', { body: input }),
+
+      payoutAccounts: (): Promise<SavedPayoutAccount[]> =>
+        client
+          .get<{ accounts: SavedPayoutAccount[] }>('/ramp/payout-accounts')
+          .then((r) => r.accounts),
+
+      savePayoutAccount: (
+        input: SavePayoutAccountInput,
+      ): Promise<{ account: SavedPayoutAccount; created: boolean }> =>
+        client.post<{ account: SavedPayoutAccount; created: boolean }>('/ramp/payout-accounts', {
+          body: input,
+        }),
+
+      removePayoutAccount: (id: string): Promise<void> =>
+        client.delete<void>(`/ramp/payout-accounts/${encodeURIComponent(id)}`),
+
+      setDefaultPayoutAccount: (id: string): Promise<SavedPayoutAccount> =>
+        client
+          .post<{ account: SavedPayoutAccount }>(
+            `/ramp/payout-accounts/${encodeURIComponent(id)}/default`,
+            {},
+          )
+          .then((r) => r.account),
 
       onRampQuote: (input: { qrString: string; chainId?: string }): Promise<OnRampQuote> =>
         client.post<OnRampQuote>('/ramp/quote', { body: input }),

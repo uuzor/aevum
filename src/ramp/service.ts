@@ -17,9 +17,16 @@ import {
   updateRampUserKyc,
   upsertRampUser,
 } from '../db/repositories/ramp.ts'
+import {
+  deletePayoutAccount as deletePayoutAccountRow,
+  findPayoutAccount,
+  listPayoutAccounts as listPayoutAccountRows,
+  savePayoutAccount as savePayoutAccountRow,
+  setDefaultPayoutAccount as setDefaultPayoutAccountRow,
+} from '../db/repositories/payout_accounts.ts'
 import { listWalletsForOwner } from '../db/repositories/wallets.ts'
 import type { RampOrderPageRow } from '../db/repositories/ramp.ts'
-import type { RampOrderRow, RampPayout, RampUserRow } from '../db/types.ts'
+import type { PayoutAccountRow, RampOrderRow, RampPayout, RampUserRow } from '../db/types.ts'
 import { trimTrailingZeros } from '../db/values.ts'
 import { AppError, ValidationError } from '../http/errors.ts'
 import { IntegrationError } from '../integrations/errors.ts'
@@ -76,13 +83,38 @@ export interface QuoteInput {
 }
 
 export interface SellQuoteInput {
-  country: string
-  accountNumber: string
-  bankCode: string
+  /**
+   * A saved account wins over the raw fields, and the raw fields are then
+   * optional: the payout form's one-tap path names the row, and the server
+   * reads the number instead of trusting one from the browser.
+   */
+  payoutAccountId?: string
+  country?: string
+  accountNumber?: string
+  bankCode?: string
   /** Fiat amount to deliver, in the country's own currency. */
   amount: number
   chainId?: number
   settlementCurrency?: string
+}
+
+/** A saved account as the API reports it: the number masked, never full. */
+export interface SavedPayoutAccountView {
+  id: string
+  country: string
+  bankCode: string
+  accountNumberMasked: string
+  beneficiaryName: string | null
+  isDefault: boolean
+  createdAt: string
+}
+
+export interface SavePayoutAccountInput {
+  country: string
+  accountNumber: string
+  bankCode: string
+  beneficiaryName?: string
+  isDefault?: boolean
 }
 
 export interface SellQuoteView {
@@ -172,6 +204,13 @@ export interface RampService {
     accountNumber: string
     bankCode: string
   }): Promise<PayoutAccountView>
+  listPayoutAccounts(ownerAddress: string): Promise<SavedPayoutAccountView[]>
+  savePayoutAccount(
+    ownerAddress: string,
+    input: SavePayoutAccountInput,
+  ): Promise<{ account: SavedPayoutAccountView; created: boolean }>
+  removePayoutAccount(ownerAddress: string, id: string): Promise<void>
+  makePayoutAccountDefault(ownerAddress: string, id: string): Promise<SavedPayoutAccountView>
   sellQuote(ownerAddress: string, input: SellQuoteInput, network: Network): Promise<SellQuoteView>
   placeOrder(
     ownerAddress: string,
@@ -262,8 +301,32 @@ export function createRampService(deps: RampServiceDeps): RampService {
     return {
       country: row.payout_country!,
       bankCode: row.payout_bank_code!,
-      accountNumber: row.payout_account_number,
+      accountNumber: maskPayoutNumber(row.payout_account_number),
       beneficiaryName: row.payout_beneficiary_name,
+    }
+  }
+
+  /**
+   * Enough of a number to recognise the account, and not enough to be one. The
+   * last four are what a user checks against their bank app; the rest never
+   * leaves the database on a read route.
+   */
+  function maskPayoutNumber(accountNumber: string): string {
+    const visible = accountNumber.slice(-4)
+    return `•••• ${visible}`
+  }
+
+  const maskAccountNumber = maskPayoutNumber
+
+  function toPayoutAccountView(row: PayoutAccountRow): SavedPayoutAccountView {
+    return {
+      id: row.id,
+      country: row.country,
+      bankCode: row.bank_code,
+      accountNumberMasked: maskAccountNumber(row.account_number),
+      beneficiaryName: row.beneficiary_name,
+      isDefault: row.is_default,
+      createdAt: row.created_at.toISOString(),
     }
   }
 
@@ -330,6 +393,40 @@ export function createRampService(deps: RampServiceDeps): RampService {
     const row = await findRampOrderForOwner(db, id, ownerAddress, network)
     if (row === null) throw missing()
     return row
+  }
+
+  /**
+   * Where a payout goes: either a saved account the caller owns, or the three
+   * fields they typed. Naming a row is the preferred path — it keeps the number
+   * out of the browser and out of request logs — and a row that belongs to
+   * someone else is a 404, not a 403, so ids cannot be probed.
+   */
+  async function resolveDestination(
+    ownerAddress: string,
+    input: SellQuoteInput,
+  ): Promise<{ country: string; bankCode: string; accountNumber: string }> {
+    if (input.payoutAccountId !== undefined) {
+      if (!isUuid(input.payoutAccountId)) {
+        throw new AppError(404, 'PAYOUT_ACCOUNT_NOT_FOUND', 'no saved account with that id')
+      }
+      const saved = await findPayoutAccount(db, input.payoutAccountId, ownerAddress)
+      if (saved === null) {
+        throw new AppError(404, 'PAYOUT_ACCOUNT_NOT_FOUND', 'no saved account with that id')
+      }
+      return { country: saved.country, bankCode: saved.bank_code, accountNumber: saved.account_number }
+    }
+
+    if (
+      input.country === undefined ||
+      input.bankCode === undefined ||
+      input.accountNumber === undefined
+    ) {
+      throw new ValidationError(
+        'payoutAccountId',
+        'send a saved account id, or country, bankCode and accountNumber',
+      )
+    }
+    return { country: input.country, bankCode: input.bankCode, accountNumber: input.accountNumber }
   }
 
   return {
@@ -505,6 +602,74 @@ export function createRampService(deps: RampServiceDeps): RampService {
       }
     },
 
+    async listPayoutAccounts(ownerAddress) {
+      const rows = await listPayoutAccountRows(db, ownerAddress)
+      return rows.map(toPayoutAccountView)
+    },
+
+    /**
+     * Saving verifies first, because the number is the thing that must be right:
+     * a typo stored today is a payout to a stranger tomorrow. The vendor's name
+     * for the account is preferred over the caller's, and the sandbox cannot
+     * refuse an account, so `valid: false` is the only refusal that can happen
+     * here — in production it is the one that matters.
+     */
+    async savePayoutAccount(ownerAddress, input) {
+      const verified = await callVendor(() =>
+        gaian.verifyAccount({
+          country: input.country,
+          accountNumber: input.accountNumber,
+          code: input.bankCode,
+        }),
+      )
+      if (!verified.valid) {
+        throw new AppError(
+          400,
+          'PAYOUT_ACCOUNT_INVALID',
+          'the bank did not recognise this account number',
+        )
+      }
+
+      const { row, created } = await savePayoutAccountRow(db, {
+        ownerAddress,
+        country: input.country,
+        bankCode: input.bankCode,
+        accountNumber: input.accountNumber,
+        beneficiaryName: verified.accountName ?? input.beneficiaryName ?? null,
+      })
+
+      // The first account a user saves becomes the default: a list with no
+      // default would leave "send to my bank" with nothing to send to.
+      const count = await listPayoutAccountRows(db, ownerAddress)
+      const shouldDefault = input.isDefault === true || count.length === 1
+      if (shouldDefault && !row.is_default) {
+        const promoted = await setDefaultPayoutAccountRow(db, row.id, ownerAddress)
+        return { account: toPayoutAccountView(promoted ?? row), created }
+      }
+      return { account: toPayoutAccountView(row), created }
+    },
+
+    async removePayoutAccount(ownerAddress, id) {
+      if (!isUuid(id)) {
+        throw new AppError(404, 'PAYOUT_ACCOUNT_NOT_FOUND', 'no saved account with that id')
+      }
+      const removed = await deletePayoutAccountRow(db, id, ownerAddress)
+      if (!removed) {
+        throw new AppError(404, 'PAYOUT_ACCOUNT_NOT_FOUND', 'no saved account with that id')
+      }
+    },
+
+    async makePayoutAccountDefault(ownerAddress, id) {
+      if (!isUuid(id)) {
+        throw new AppError(404, 'PAYOUT_ACCOUNT_NOT_FOUND', 'no saved account with that id')
+      }
+      const promoted = await setDefaultPayoutAccountRow(db, id, ownerAddress)
+      if (promoted === null) {
+        throw new AppError(404, 'PAYOUT_ACCOUNT_NOT_FOUND', 'no saved account with that id')
+      }
+      return toPayoutAccountView(promoted)
+    },
+
     /**
      * Off-ramp quote: fiat is delivered to a bank account. The beneficiary name
      * stored is the vendor's, from the quote's payout block, because that is the
@@ -513,22 +678,23 @@ export function createRampService(deps: RampServiceDeps): RampService {
      */
     async sellQuote(ownerAddress, input, network) {
       const user = await requireRampUser(ownerAddress, network)
+      const destination = await resolveDestination(ownerAddress, input)
       const quote = await callVendor(() =>
         gaian.quoteDirect({
           userId: user.gaian_user_id,
-          accountNumber: input.accountNumber,
-          code: input.bankCode,
+          accountNumber: destination.accountNumber,
+          code: destination.bankCode,
           amount: input.amount,
-          country: input.country,
+          country: destination.country,
           chainId: input.chainId ?? STELLAR_CHAIN_ID,
           settlementCurrency: input.settlementCurrency ?? DEFAULT_SETTLEMENT_CURRENCY,
         }),
       )
 
       const payout = {
-        country: quote.qrInfo?.country ?? input.country,
-        bankCode: quote.qrInfo?.bankBin ?? input.bankCode,
-        accountNumber: quote.qrInfo?.accountNumber ?? input.accountNumber,
+        country: quote.qrInfo?.country ?? destination.country,
+        bankCode: quote.qrInfo?.bankBin ?? destination.bankCode,
+        accountNumber: quote.qrInfo?.accountNumber ?? destination.accountNumber,
         beneficiaryName: quote.qrInfo?.beneficiaryName ?? null,
       }
 
@@ -557,7 +723,9 @@ export function createRampService(deps: RampServiceDeps): RampService {
         protocolFeeUsd: quote.protocolFeeUsd,
         minimumFeeUsd: quote.minimumFeeUsd,
         expiresAt: quote.expiresAt,
-        payout,
+        // The vendor echoes the number back; the browser only ever needs the
+        // last four to confirm which account was quoted.
+        payout: { ...payout, accountNumber: maskPayoutNumber(payout.accountNumber) },
       }
     },
 

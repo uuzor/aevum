@@ -1,32 +1,36 @@
 /**
  * The research answer, in the product, because "why is there no stocks tab"
- * gets asked the moment the tab exists. Everything here was checked against
- * mainnet on 2026-12-16: issuer `home_domain` values, `stellar.toml` contents,
- * and order books, via `horizon.stellar.org`.
+ * gets asked the moment the tab exists. Checked against mainnet on 2026-12-16:
+ * issuer `home_domain` values, `stellar.toml` contents and order books via
+ * `horizon.stellar.org`, AMM routes via the Aquarius API, and the Reflector
+ * price feeds.
  */
 export function StocksPanel() {
   return (
     <div className="pay-stocks">
       <p className="pay-sub">
-        No tokenized stock is verified on Stellar, so there is nothing here to price or swap.
-        What we found instead:
+        One tokenized index fund exists on Stellar, and this app can neither hold it nor price it.
       </p>
       <ul className="pay-points">
+        <li>
+          JQQQ is real: the Janus Henderson Nasdaq-100 Index Fund, issued through Centrifuge, with
+          5,000,001.75 units outstanding. It is a Soroban token with no classic issuer, so there is no
+          trustline to open and no order book to trade against, and it ships <code>allow_user</code>,{" "}
+          <code>pause</code> and <code>force_transfer</code> — an account must be approved before it
+          can receive one. No AMM prices it, and neither does the Reflector oracle.
+        </li>
         <li>
           Assets tickered TSLA, AAPL, NVDA, MSFT, AMZN, SPY, QQQ, COIN and MSTR all exist on the
           network, and every issuer we checked fails verification:{" "}
           <code>nasdaqstellar.org</code> serves a certificate for another host,{" "}
           <code>blackrock.com.se</code> does not resolve, and <code>xstocks.xai.trading</code> names
-          itself as its own organisation in its toml.
+          itself as its own organisation in its toml. The books we sampled on those hold asks and no
+          bids.
         </li>
         <li>
-          The books we sampled on those assets hold asks and no bids — an issuer can sell you the
-          token, but nothing there can buy it back.
-        </li>
-        <li>
-          Stellar does carry real-world funds, and they are the row that says <em>verified</em> in
-          Tokens: Franklin Templeton&apos;s BENJI and Ondo&apos;s USDY, both issued from their own
-          domains.
+          Stellar does carry real-world funds you can hold here, and they are the rows that say{" "}
+          <em>verified</em> in Tokens: Franklin Templeton&apos;s BENJI, Ondo&apos;s USDY, and
+          Etherfuse&apos;s CETES, USTRY and TESOURO.
         </li>
         <li>
           Tokenized equities do trade, just not here: xStocks lists Solana, Ethereum, Arbitrum and
@@ -35,8 +39,8 @@ export function StocksPanel() {
         </li>
       </ul>
       <p className="pay-sub">
-        So a stock tab would need a verified issuer on Stellar first. Until one exists, anything
-        with a stock ticker on this network is a claim, not a share.
+        A stock tab needs an issuer that lets an ordinary account hold the token, and a venue that
+        quotes it. Until both exist, a stock ticker on this network is a claim, not a share.
       </p>
     </div>
   );

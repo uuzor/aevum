@@ -58,6 +58,26 @@ export const VERIFIED_ASSETS: readonly VerifiedAsset[] = [
     logo: '/tokens/eurc.png',
   },
   {
+    code: 'PYUSD',
+    issuer: 'GDQE7IXJ4HUHV6RQHIUPRJSEZE4DRS5WY577O2FY6YQ5LVWZ7JZTU2V5',
+    name: 'PayPal USD',
+    domain: 'token-metadata.paxos.com',
+    network: 'mainnet',
+    kind: 'stablecoin',
+    proof: 'toml',
+  },
+  {
+    // MoneyGram's stablecoin, issued by Bridge. Verified in its toml, but no
+    // DEX path prices it yet, so its row shows a balance and no quote.
+    code: 'MGUSD',
+    issuer: 'GAIUGZZZSL47BKH27SUDZESZELFJDPE2UM52RACOSFJ7BIVBGKUEJSUZ',
+    name: 'MoneyGram USD',
+    domain: 'mgusd.moneygram.com',
+    network: 'mainnet',
+    kind: 'stablecoin',
+    proof: 'toml',
+  },
+  {
     code: 'AQUA',
     issuer: 'GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA',
     name: 'Aqua',
@@ -96,6 +116,38 @@ export const VERIFIED_ASSETS: readonly VerifiedAsset[] = [
     kind: 'fund',
     proof: 'toml',
     logo: '/tokens/usdy.png',
+  },
+  {
+    // Etherfuse issues all three sovereign-debt bonds from one account, and its
+    // toml names each of them. Priced here against USDC through the DEX, so the
+    // row is a real rate: CETES ~$0.06, USTRY ~$1.08, TESOURO ~$0.23 on
+    // 2026-12-16. EUROB is left out on purpose: its quote implies ~$0.03 a unit,
+    // which is not a credible price for a euro bond fund.
+    code: 'CETES',
+    issuer: 'GCRYUGD5NVARGXT56XEZI5CIFCQETYHAPQQTHO2O3IQZTHDH4LATMYWC',
+    name: 'Etherfuse CETES',
+    domain: 'etherfuse.com',
+    network: 'mainnet',
+    kind: 'fund',
+    proof: 'toml',
+  },
+  {
+    code: 'USTRY',
+    issuer: 'GCRYUGD5NVARGXT56XEZI5CIFCQETYHAPQQTHO2O3IQZTHDH4LATMYWC',
+    name: 'Etherfuse USTRY',
+    domain: 'etherfuse.com',
+    network: 'mainnet',
+    kind: 'fund',
+    proof: 'toml',
+  },
+  {
+    code: 'TESOURO',
+    issuer: 'GCRYUGD5NVARGXT56XEZI5CIFCQETYHAPQQTHO2O3IQZTHDH4LATMYWC',
+    name: 'Etherfuse TESOURO',
+    domain: 'etherfuse.com',
+    network: 'mainnet',
+    kind: 'fund',
+    proof: 'toml',
   },
   {
     // Franklin publishes no logo for this one, so it keeps its letter disc.

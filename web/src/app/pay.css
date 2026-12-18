@@ -51,7 +51,7 @@
   color-scheme: dark;
 }
 
-.pay[data-theme="light"] {
+[data-pay-theme="light"] .pay {
   --pay-bg: #f4f5f7;
   --pay-surface: #ffffff;
   --pay-surface-2: #f7f7f9;
@@ -2269,8 +2269,8 @@
   }
 
   .pay-sending .sh {
-    -webkit-text-fill-color: #fff;
-    color: #fff;
+    -webkit-text-fill-color: var(--pay-ink);
+    color: var(--pay-ink);
     background: none;
   }
 }
@@ -2426,4 +2426,114 @@
 .swap-warn svg {
   flex: none;
   margin-top: 2px;
+}
+
+/* ── scan ─────────────────────────────────────────────── */
+.scan-stage {
+  position: relative;
+  margin-top: 16px;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--pay-r-card);
+  overflow: hidden;
+  background: var(--pay-surface-2);
+  border: 1px solid var(--pay-line);
+}
+
+.scan-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.scan-video[data-live="false"] {
+  display: none;
+}
+
+.scan-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--pay-sub);
+  font-size: 13.5px;
+}
+
+.scan-frame {
+  position: absolute;
+  inset: 14% 12%;
+  border-radius: 18px;
+  border: 2px solid color-mix(in srgb, var(--pay-accent) 70%, transparent);
+  box-shadow: 0 0 0 999px rgb(0 0 0 / 0.18);
+  pointer-events: none;
+}
+
+.scan-result {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--pay-r-input);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.scan-result.ok {
+  background: color-mix(in srgb, var(--pay-up) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--pay-up) 34%, transparent);
+}
+
+.scan-result.bad {
+  background: color-mix(in srgb, var(--pay-down) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--pay-down) 34%, transparent);
+}
+
+.scan-result b {
+  display: block;
+  font-weight: 600;
+}
+
+.scan-payload {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--pay-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 11.5px;
+  color: var(--pay-sub);
+  word-break: break-all;
+}
+
+.scan-label {
+  font-size: 12.5px;
+  color: var(--pay-sub);
+}
+
+/* ── merchant code ───────────────────────────────────── */
+.pay-code {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: var(--pay-r-input);
+  background: var(--pay-surface-2);
+  border: 1px solid var(--pay-line);
+  font-family: var(--pay-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 11.5px;
+  color: var(--pay-sub);
+  word-break: break-all;
+}
+
+.scan-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--pay-sub);
+}
+
+.scan-check input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--pay-accent);
 }

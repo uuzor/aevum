@@ -78,6 +78,10 @@ export class ApiClient {
     return this.request<T>('PUT', path, options)
   }
 
+  delete<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    return this.request<T>('DELETE', path, options)
+  }
+
   private async request<T>(method: string, path: string, options: RequestOptions): Promise<T> {
     const url = new URL(`${this.baseUrl}${path}`)
     for (const [key, value] of Object.entries(options.query ?? {})) {

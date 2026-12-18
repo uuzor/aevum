@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@aevum-kit/aevum": "workspace:*",
+    "@aquariusdefi/sdk": "^0.8.3",
     "@cavos/kit": "0.7.1",
     "@qday/sdk": "^0.7.0",
     "@rainbow-me/rainbowkit": "2.2.11",

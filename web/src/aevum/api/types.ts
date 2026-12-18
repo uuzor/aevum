@@ -124,9 +124,21 @@ export interface SellQuoteView {
   payout: RampPayout
 }
 
+/** What the vendor decoded from the merchant code; every field is optional. */
+export interface OnRampQrInfo {
+  isValid?: boolean
+  country?: string
+  qrProvider?: string
+  bankBin?: string
+  accountNumber?: string
+  beneficiaryName?: string
+  detailedQrInfo?: { bankName?: string; recipientName?: string; content?: string | null }
+}
+
 /** The vendor's on-ramp quote passes through, so only the known fields are typed. */
 export interface OnRampQuote {
   quoteId: string
+  qrInfo?: OnRampQrInfo
   fiatAmount?: string
   fiatCurrency?: string
   settlementAmount?: string
@@ -141,6 +153,17 @@ export interface PaymentVerification {
   statusLabel: string
   message: string
   order: RampOrderView
+}
+
+/** A saved beneficiary account. The number comes back masked, never full. */
+export interface SavedPayoutAccount {
+  id: string
+  country: string
+  bankCode: string
+  accountNumberMasked: string
+  beneficiaryName: string | null
+  isDefault: boolean
+  createdAt: string
 }
 
 export interface PayoutAccountCheck {

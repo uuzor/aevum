@@ -20,12 +20,31 @@ export interface CavosEnv {
   network: 'testnet' | 'mainnet'
 }
 
+export interface AquaEnv {
+  /**
+   * Provider-fee collector contract. `null` turns Aquarius routing off, and the
+   * swap screen falls back to the SDEX path payment, which cannot charge a fee.
+   */
+  collector: string | null
+  /** Our cut of each Aquarius swap, in basis points of the output. */
+  feeBps: number
+}
+
+export type SwapEnginePreference = 'best' | 'aquarius' | 'sdex'
+
 export interface AppEnv {
   apiUrl: string
   horizonUrl: string
   networkPassphrase: string
   usdc: StellarAsset
   cavos: CavosEnv
+  aqua: AquaEnv
+  /**
+   * Which engine the swap screen prefers. `best` compares both net outputs and
+   * takes the larger; the other two pin one engine and fall back to the other
+   * when it has no quote. Pinning is for demos — the quote shown is still real.
+   */
+  swapEngine: SwapEnginePreference
 }
 
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015'
@@ -56,6 +75,35 @@ function validateAsset(code: string | undefined, issuer: string | undefined): St
   return { code: code?.trim() || 'USDC', issuer: resolvedIssuer }
 }
 
+function validateCollector(raw: string | undefined): string | null {
+  const value = raw?.trim() ?? ''
+  if (value === '') return null
+  if (!/^C[A-Z2-7]{55}$/.test(value)) {
+    throw new Error(`NEXT_PUBLIC_AQUA_FEE_COLLECTOR is not a C... contract id: ${value}`)
+  }
+  return value
+}
+
+/**
+ * 0 keeps Aquarius routing but takes no cut, which is what a demo of the route
+ * alone needs. 200 bps is the ceiling because 2% is already far past anything a
+ * swap screen would show; the collector's own cap is enforced on chain.
+ */
+function validateFeeBps(raw: string | undefined): number {
+  const value = raw === undefined || raw.trim() === '' ? 30 : Number(raw.trim())
+  if (!Number.isInteger(value) || value < 0 || value > 200) {
+    throw new Error(`NEXT_PUBLIC_AQUA_FEE_BPS must be a whole number of basis points from 0 to 200, got ${raw}`)
+  }
+  return value
+}
+
+function validateEngine(raw: string | undefined): SwapEnginePreference {
+  const value = raw?.trim() ?? ''
+  if (value === '') return 'best'
+  if (value === 'best' || value === 'aquarius' || value === 'sdex') return value
+  throw new Error(`NEXT_PUBLIC_SWAP_ENGINE must be best, aquarius or sdex, got ${value}`)
+}
+
 export const env: AppEnv = {
   // The API is a separate service, so same-origin is never right here.
   apiUrl: validateUrl('NEXT_PUBLIC_API_URL', process.env.NEXT_PUBLIC_API_URL, 'http://localhost:3001'),
@@ -71,4 +119,9 @@ export const env: AppEnv = {
     appSalt: process.env.NEXT_PUBLIC_CAVOS_APP_SALT?.trim() || 'aevum-pay',
     network: process.env.NEXT_PUBLIC_CAVOS_NETWORK?.trim() === 'mainnet' ? 'mainnet' : 'testnet',
   },
+  aqua: {
+    collector: validateCollector(process.env.NEXT_PUBLIC_AQUA_FEE_COLLECTOR),
+    feeBps: validateFeeBps(process.env.NEXT_PUBLIC_AQUA_FEE_BPS),
+  },
+  swapEngine: validateEngine(process.env.NEXT_PUBLIC_SWAP_ENGINE),
 }

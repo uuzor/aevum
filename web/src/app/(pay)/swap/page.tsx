@@ -105,7 +105,12 @@ export default function SwapPage() {
     sendPrice.price !== null && receivePrice.price !== null && receivePrice.price > 0
       ? sendPrice.price / receivePrice.price
       : null;
-  const impact = rate !== null && midRate !== null && midRate > 0 ? ((midRate - rate) / midRate) * 100 : null;
+  // The mid comes from the SDEX, so it only means something on the SDEX leg: against an
+  // Aquarius fill it would report a venue spread as a bad price.
+  const impact =
+    quoted?.engine === "aquarius" || rate === null || midRate === null || midRate <= 0
+      ? null
+      : ((midRate - rate) / midRate) * 100;
 
   const needsTrustline = receive !== null && account.data !== undefined && !hasTrustline(account.data, receive);
   const overSpend = amount !== null && amount > spendable;
@@ -121,7 +126,11 @@ export default function SwapPage() {
   const route =
     quoted === null
       ? null
-      : [sendCode, ...quoted.path.map((hop) => hop?.code ?? "XLM"), receiveCode].join(" → ");
+      : quoted.engine === "aquarius"
+        ? `${sendCode} → ${receiveCode} · Aquarius`
+        : [sendCode, ...quoted.path.map((hop) => hop?.code ?? "XLM"), receiveCode].join(" → ");
+  const feeRow = quoted === null || quoted.feeBps === 0 ? null : quoted;
+  const feeUsd = feeRow === null || receivePrice.price === null ? null : usd(Number(feeRow.fee) * receivePrice.price);
   const explorer = `https://stellar.expert/explorer/${net.key === "mainnet" ? "public" : "testnet"}/tx/${result?.hash ?? ""}`;
 
   const submit = async () => {
@@ -129,7 +138,13 @@ export default function SwapPage() {
     setError(null);
     setNote(null);
     try {
-      const swapped = await execute.mutateAsync({ send, receive, sendAmount: amount, slippageBps: SLIPPAGE_BPS });
+      const swapped = await execute.mutateAsync({
+        send,
+        receive,
+        sendAmount: amount,
+        slippageBps: SLIPPAGE_BPS,
+        engine: quoted?.engine ?? "sdex",
+      });
       setResult(swapped);
     } catch (cause) {
       setError(
@@ -285,7 +300,11 @@ export default function SwapPage() {
             {net.label}
           </span>
         </div>
-        <p className="pay-sub">A path payment on the Stellar DEX. Your wallet signs; the book fills.</p>
+        <p className="pay-sub">
+          {quoted?.engine === "aquarius"
+            ? "Routed through the Aquarius AMMs. Your wallet signs; the route fills."
+            : "A path payment on the Stellar DEX. Your wallet signs; the book fills."}
+        </p>
 
         <div className="swap-box">
           <div className="swap-box-top">
@@ -331,7 +350,12 @@ export default function SwapPage() {
             {assetChip(receive, "receive")}
           </div>
           <div className="swap-usd">
-            {getUsd ?? (quote.isError ? "No route for this pair right now" : "Quoted live from Horizon")}
+            {getUsd ??
+              (quote.isError
+                ? "No route for this pair right now"
+                : quoted?.engine === "aquarius"
+                  ? "Quoted live from Aquarius"
+                  : "Quoted live from Horizon")}
           </div>
         </div>
 
@@ -384,6 +408,15 @@ export default function SwapPage() {
             <span>Price impact</span>
             <b>{impact === null ? "—" : `${impact.toFixed(2)}%`}</b>
           </div>
+          {feeRow === null ? null : (
+            <div className="d-row">
+              <span>Service fee ({(feeRow.feeBps / 100).toFixed(2)}%)</span>
+              <b>
+                {trim(feeRow.fee)} {receiveCode}
+                {feeUsd === null ? "" : ` · ${feeUsd}`}
+              </b>
+            </div>
+          )}
           <div className="d-row">
             <span>Slippage</span>
             <b>{(SLIPPAGE_BPS / 100).toFixed(2)}%</b>
