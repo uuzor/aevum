@@ -20,6 +20,16 @@ pnpm refuses to relink it.
 - Home is the sign-in surface: `ConnectPrompt` renders the Cavos card and `useCavosSession`
   establishes the API session once per address (a module-level promise, not a ref, so StrictMode
   does not double-sign). `ConnectWalletButton` is Cavos everywhere, including the site header.
+- `BalanceCard` is Stellar-only: the number is the connected account's USDC from Horizon
+  (`useCavosAdapter()` + `useAccount()`), and its states are the real ones — signed out, reading,
+  Horizon error, unfunded account, no USDC trustline. There is no estimate and no demo balance. The
+  old EVM states (wrong network, SessionVault savings, faucet) are gone; `RecentActivity` is still
+  EVM-backed and is the remaining thing to port.
+- Send opens `SendSheet`, which only chooses a rail: `/send` (on-chain, still the EVM screen) or
+  `/bank` (Gaian payout). `/bank` lives outside the `(pay)` group on purpose — its own layout imports
+  `pay.css` and renders no sidebar — and it needs two things the card does not: an API session
+  (`signIn(adapter)`) and a Gaian user (`api.ramp.ensureUser()`). KYC state is read back from Gaian;
+  nothing is assumed, because there is no webhook.
 - Two browser-only traps, both fixed and easy to reintroduce: `fetch` must stay bound
   (`globalThis.fetch.bind(globalThis)`) or it throws "Illegal invocation", and the API only answers
   CORS for origins in `CORS_ORIGINS` — the web host is not `AUTH_DOMAIN`.
