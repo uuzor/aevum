@@ -25,8 +25,7 @@ pnpm refuses to relink it.
   Horizon error, unfunded account, no USDC trustline. There is no estimate and no demo balance. The
   old EVM states (wrong network, SessionVault savings, faucet) are gone; `RecentActivity` is still
   EVM-backed and is the remaining thing to port.
-- Send opens `SendSheet`, which only chooses a rail: `/send` (on-chain, still the EVM screen) or
-  `/bank` (Gaian payout). `/bank` lives outside the `(pay)` group on purpose — its own layout imports
+- Send opens `SendSheet`, which only chooses a rail: `/send` (on-chain) or `/bank` (Gaian payout). `/bank` lives outside the `(pay)` group on purpose — its own layout imports
   `pay.css` and renders no sidebar — and it needs two things the card does not: an API session
   (`signIn(adapter)`) and a Gaian user (`api.ramp.ensureUser()`). KYC state is read back from Gaian;
   nothing is assumed, because there is no webhook.
@@ -63,6 +62,17 @@ pnpm refuses to relink it.
   `web/.env.local` as `NEXT_PUBLIC_CAVOS_APP_ID`. `CavosProvider` is mounted in
   `web/src/app/providers.tsx`; `useCavosAdapter()` turns the provider's wallet into a `WalletAdapter`.
   Email sign-in is `openModal()`, not `login()` — `login()` only takes OAuth providers.
+- `/send` is the Stellar transfer, in one page with three states (form, review, sent) and no
+  sidebar. It reads the account and fee stats from Horizon, preflights with `assertCanSpend` and
+  `assertDestinationCanReceive` (the hook does that), signs through the wallet adapter and links the
+  hash on stellar.expert. It needs no API session: a payment is Horizon and a signature. The
+  validation the page does on its own is only about shape — a valid `G…` address, not your own,
+  seven decimals at most, not more than the USDC balance.
+- Cavos has no name service. `@cavos/kit` exposes no username, handle or address book, and the only
+  "name" in the docs is Telegram's `name`/`preferred_username` OIDC claim — an identity hint, never
+  something that resolves to an address. An `@name` therefore needs our own registry (`profiles`) or
+  Stellar federation (SEP-2 `name*domain` via `FEDERATION_SERVER` in `stellar.toml`); do not wait for
+  the kit to grow one.
 - `/auth/verify` accepts two schemes. Classic wallets: **SEP-53**
   (`sha256("Stellar Signed Message:\n" + msg)`), signed by the account key. Cavos: `scheme: "cavos"`,
   payload `"Cavos Signed Message:\n<byte len>\n" + msg`, signed by a **control key** that must carry
@@ -71,5 +81,7 @@ pnpm refuses to relink it.
 
 ## Verification habits
 `npx tsc --noEmit` in `web/` and at the root; `npm run auth:smoke`, `npm run wallets:smoke`,
-`npm run ramp:smoke` and `npm run db:smoke` at the root.
+`npm run ramp:smoke`, `npm run send:smoke` and `npm run db:smoke` at the root. `send:smoke` imports
+the web modules themselves, which is why it runs through `scripts/ts-resolve.mjs`: Node does not
+resolve the extensionless imports that Next does.
 Live proofs are expected: testnet Horizon reads, real ledger numbers, not mocks.

@@ -82,6 +82,12 @@
   cursor: pointer;
 }
 
+/* The reset above is one class heavier than `.pay-ib`, so an icon button has to
+   restate its own fill or it renders as a bare arrow. */
+.pay button.pay-ib {
+  background: var(--pay-surface-3);
+}
+
 .pay a {
   color: inherit;
   text-decoration: none;

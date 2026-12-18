@@ -18,7 +18,8 @@
     "ramp:smoke": "node --env-file-if-exists=.env scripts/ramp_smoke.ts",
     "paid:leg": "node --env-file-if-exists=.env scripts/paid_leg.ts",
     "stellar:payer": "node --env-file-if-exists=.env scripts/stellar_payer.ts",
-    "offramp:smoke": "node --env-file-if-exists=.env scripts/offramp_smoke.ts"
+    "offramp:smoke": "node --env-file-if-exists=.env scripts/offramp_smoke.ts",
+    "send:smoke": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=web/.env.local scripts/send_smoke.ts"
   },
   "dependencies": {
     "@cavos/kit": "^0.7.1",

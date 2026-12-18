@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { useAccount } from "wagmi";
-import { useNetwork } from "@/lib/network";
+import { networkConfig, useStellarNetwork } from "@/aevum/network";
 import { ConnectWalletButton } from "./ConnectWalletButton";
 import { StellarNetworkSwitch } from "./StellarNetworkSwitch";
 import { usePay } from "@/lib/pay/store";
@@ -22,24 +21,11 @@ const nav: { href: string; label: string; icon: IconType; exact?: boolean }[] = 
 
 export function PayShell({ children }: { children: ReactNode }) {
   const { theme } = usePay();
-  const { net, select } = useNetwork();
+  const net = networkConfig(useStellarNetwork());
   const pathname = usePathname();
-  const { chainId, isConnected } = useAccount();
-  const wrongNetwork = isConnected && chainId !== net.chain.id;
 
   const active = (href: string, exact?: boolean) =>
     exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
-
-  // Committing a payment is a full-screen moment: no chrome until it is done.
-  const focus = pathname.startsWith("/send/review") || pathname.startsWith("/send/done");
-
-  if (focus) {
-    return (
-      <div className="pay" data-theme={theme}>
-        <div className="pay-focus">{children}</div>
-      </div>
-    );
-  }
 
   return (
     <div className="pay" data-theme={theme}>
@@ -73,9 +59,9 @@ export function PayShell({ children }: { children: ReactNode }) {
 
           <div className="rail-foot">
             <span>
-              {net.label} · {net.chain.id}
+              {net.label} · {net.usdc.code}
             </span>
-            <span>tUSD8 · live when a wallet is connected</span>
+            <span>Balances read live from Horizon once you sign in</span>
             <Link href="/docs" style={{ textDecoration: "underline", textUnderlineOffset: 3 }}>
               Developer docs
             </Link>
@@ -88,27 +74,11 @@ export function PayShell({ children }: { children: ReactNode }) {
               <span className="pay-brand-mark" aria-hidden="true" />
               <span>Aevum Pay</span>
             </Link>
-            <span className="pay-net" title="Stellar mainnet">
-              <span className="dot" aria-hidden="true" />
-              Main
-            </span>
             <div className="pay-top-end">
               <StellarNetworkSwitch />
               <ConnectWalletButton small label="Sign in" />
             </div>
           </header>
-
-          {wrongNetwork && (
-            <div className="pay-wrongnet" role="alert">
-              <span>
-                Your wallet is on another network. This app is set to <strong style={{ color: "var(--pay-ink)" }}>{net.label} ({net.chain.id})</strong> —
-                balances stay hidden until your wallet switches.
-              </span>
-              <button type="button" onClick={() => select(net.key)}>
-                Switch network
-              </button>
-            </div>
-          )}
 
           <div className="pay-body">{children}</div>
         </div>
