@@ -90,6 +90,10 @@ export function PayShell({ children }: { children: ReactNode }) {
             </Link>
             <div className="pay-top-end">
               <StellarNetworkSwitch />
+              <span className="pay-net" title="Stellar mainnet">
+                <span className="dot" aria-hidden="true" />
+                Main
+              </span>
               <ConnectWalletButton small label="Sign in" />
             </div>
           </header>
