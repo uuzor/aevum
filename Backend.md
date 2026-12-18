@@ -839,6 +839,7 @@ npm run auth:smoke            # nonce -> signature -> session -> refresh -> logo
 npm run profiles:smoke        # username rules, uniqueness, avatar urls
 npm run ramp:smoke            # KYC gate, quote, order, verify; live Gaian sandbox
 npm run offramp:smoke         # payout quote, order, XDR, refusals; live Gaian sandbox
+npm run stellar:payer         # create/fund the payer account, add a USDC trustline
 npm run wallets:smoke         # provision, withdraw, replay; live Fystack testnet
 npm run smoke:integrations    # live Fystack + Gaian checks
 npm run db:smoke              # live schema + constraint checks

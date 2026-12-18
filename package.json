@@ -16,6 +16,7 @@
     "wallets:smoke": "node --env-file-if-exists=.env scripts/wallets_smoke.ts",
     "profiles:smoke": "node --env-file-if-exists=.env scripts/profiles_smoke.ts",
     "ramp:smoke": "node --env-file-if-exists=.env scripts/ramp_smoke.ts",
+    "stellar:payer": "node --env-file-if-exists=.env scripts/stellar_payer.ts",
     "offramp:smoke": "node --env-file-if-exists=.env scripts/offramp_smoke.ts"
   },
   "dependencies": {

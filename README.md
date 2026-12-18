@@ -130,6 +130,11 @@ against the vendor's documented status values and have never observed a real one
 funded testnet account with a USDC trustline and one real payment; until then, treat the settlement
 path as unverified.
 
+The payer account for that proof now exists: `npm run stellar:payer` creates it once, funds it from
+friendbot, and adds a Circle testnet USDC trustline (issuer `GBBD47IF6LWK…`). It is idempotent and
+prints the address to fund; the secret stays in `secrets/stellar-payer.json`, which is gitignored.
+The account is ready and holds no USDC, so the gap above still stands until it is funded.
+
 **Unproven end to end: the paid leg of an off-ramp.** Same gap as the on-ramp and for the same
 reason: quote, order and the signable XDR are verified live, but no USDC has ever been sent, so
 `payment_received → completed` on a payout has never been observed either.
