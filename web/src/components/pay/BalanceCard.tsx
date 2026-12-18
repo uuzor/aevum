@@ -214,7 +214,7 @@ export function BalanceCard() {
                 <span className="tick">tUSD8</span>
               </div>
               <p className="pay-sub" style={{ marginTop: 6 }}>
-                No wallet connected. Your real {net.label} balance appears here once you connect — nothing is estimated.
+                Sign in to see your balance. Nothing here is estimated.
               </p>
             </>
           ) : wrongNetwork ? (
@@ -269,7 +269,7 @@ export function BalanceCard() {
 
       <div className="pay-acts">
         {!connected ? (
-          <ConnectWalletButton wide label="Connect wallet" />
+          <ConnectWalletButton wide label="Sign in" />
         ) : wrongNetwork ? (
           <button type="button" className="pay-btn blue" style={{ gridColumn: "1 / -1" }} onClick={() => select(net.key)}>
             Switch to {net.label}

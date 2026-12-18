@@ -31,7 +31,7 @@ export function RecentActivity({ limit = 4 }: { limit?: number }) {
         </div>
       ) : !connected ? (
         <div className="pay-empty">
-          <p>Connect your wallet to see your recent tUSD8 payments.</p>
+          <p>Sign in to see your recent payments.</p>
           <div style={{ marginTop: 12 }}>
             <ConnectWalletButton />
           </div>

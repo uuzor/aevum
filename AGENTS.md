@@ -17,6 +17,12 @@ pnpm refuses to relink it.
   is the machine form. An XDR amount must never be the grouped string.
 - `process.env.NEXT_PUBLIC_*` must be written literally. `process.env[name]` is not inlined by
   Next and silently falls back to the default in the browser.
+- Home is the sign-in surface: `ConnectPrompt` renders the Cavos card and `useCavosSession`
+  establishes the API session once per address (a module-level promise, not a ref, so StrictMode
+  does not double-sign). `ConnectWalletButton` is Cavos everywhere, including the site header.
+- Two browser-only traps, both fixed and easy to reintroduce: `fetch` must stay bound
+  (`globalThis.fetch.bind(globalThis)`) or it throws "Illegal invocation", and the API only answers
+  CORS for origins in `CORS_ORIGINS` — the web host is not `AUTH_DOMAIN`.
 - The Cavos app id is `e1f5ce79-be89-4fe9-ae54-c29bdaf2bcc2` (dashboard name "Aevumdrops"), set in
   `web/.env.local` as `NEXT_PUBLIC_CAVOS_APP_ID`. `CavosProvider` is mounted in
   `web/src/app/providers.tsx`; `useCavosAdapter()` turns the provider's wallet into a `WalletAdapter`.

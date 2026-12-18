@@ -54,7 +54,9 @@ export class ApiClient {
   constructor(options: ApiClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '')
     this.getToken = options.getToken ?? (() => null)
-    this.fetchImpl = options.fetchImpl ?? fetch
+    // Bound: `fetch` is a method of Window in the browser and throws
+    // "Illegal invocation" when called as a plain property of another object.
+    this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
   }
 
   get<T>(path: string, options: RequestOptions = {}): Promise<T> {

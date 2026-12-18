@@ -92,7 +92,7 @@ export function PayShell({ children }: { children: ReactNode }) {
                 <span className="dot" aria-hidden="true" />
                 {net.label}
               </span>
-              <ConnectWalletButton small label="Connect wallet" />
+              <ConnectWalletButton small label="Sign in" />
             </div>
           </header>
 

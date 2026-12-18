@@ -141,6 +141,12 @@ account. `/auth/verify` accepts `scheme: "cavos"` with that `signer`, verifies t
 it, then confirms the key carries weight on the account. Tested live: both schemes issue a token,
 and a signature from a key that is not a signer of the claimed address is rejected.
 
+**Proven: home signs in and opens a session.** `ConnectWalletButton` opens the Cavos modal from the
+home card and the header; no EVM connect affordance is left on home. `useCavosSession` then drives
+`/auth/nonce` → `/auth/verify` → a stored bearer token, exercised in a browser with a keypair
+standing in for Cavos (`status=ready`, real address, JWT issued). Home's balance and activity cards
+still read EVM data and are not wired to the Stellar layer yet.
+
 **Proven: the Cavos sign-in modal.** With the app id configured, `openModal()` opens the hosted modal
 and the email step renders, so the id and the registered origin are accepted. Completing a login
 needs a real mailbox and is not something this repo can assert.
