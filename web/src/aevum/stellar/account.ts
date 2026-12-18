@@ -39,6 +39,9 @@ export function nativeReserve(subentryCount: number): bigint {
   return BASE_RESERVE * BigInt(2 + subentryCount)
 }
 
+/** A new account must be born holding its own two base reserves: 1 XLM. */
+export const MIN_ACCOUNT_BALANCE = BASE_RESERVE * 2n
+
 interface HorizonBalance {
   asset_type: string
   balance: string

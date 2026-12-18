@@ -67,10 +67,19 @@ pnpm refuses to relink it.
   wallet can move — native XLM plus every trustline, USDC first. XLM's spendable amount is the
   balance minus `nativeReserve(subentryCount)` minus the fee, because the account cannot send that
   reserve away. It reads the account and fee stats from Horizon, preflights with `assertCanSpend`
-  and `assertDestinationCanReceive` (the hook does that), signs through the wallet adapter and links
+  and `assertDestinationCanReceive`, signs through the wallet adapter and links
   the hash on stellar.expert. It needs no API session: a payment is Horizon and a signature. The
   validation the page does on its own is only about shape — a valid `G…` address, not your own,
   seven decimals at most, not more than the spendable balance.
+- The write path is `submitTransfer` in `web/src/aevum/stellar/transfer.ts`, and the page's mutation
+  is a thin wrapper over it. That is deliberate: an address that is not on the ledger has to be
+  *created*, not paid (`op_no_destination` otherwise), so the branch has to live where a script can
+  reach it. Rules it enforces: creation needs XLM only, at least `MIN_ACCOUNT_BALANCE` (1 XLM, two
+  base reserves), and a token sent to an unopened address is refused before anything is signed, with
+  "send it XLM first". The page preflights the same case early (`useAccount(destination)`), shows a
+  "new account" note on the address and amount steps, blocks a token to an unopened address with a
+  "Send XLM instead" switch, and says "Account created" afterwards. `npm run send:smoke` covers all
+  four rows, including the create, against testnet.
 - The balance card has two faces and the icon button in its header flips them: the balance, and the
   net flow charted from the same payments the activity feed lists. Do not drop the flip — it is the
   only place net flow is shown.

@@ -8,7 +8,7 @@ import { formatAmount, parseAmount } from "@/aevum/money";
 import { networkConfig, useStellarNetwork } from "@/aevum/network";
 import { useAccount, useFeeStats } from "@/aevum/queries/useChain";
 import { useSendPayment } from "@/aevum/queries/usePayments";
-import { nativeReserve, type AssetRef } from "@/aevum/stellar/account";
+import { MIN_ACCOUNT_BALANCE, nativeReserve, type AssetRef } from "@/aevum/stellar/account";
 import { describeHorizonError } from "@/aevum/stellar/execute";
 import { WalletError } from "@/aevum/stellar/wallet";
 import { useCavosAdapter } from "@/aevum/wallet/useCavosAdapter";
@@ -45,6 +45,7 @@ export default function SendPage() {
   const [to, setTo] = useState("");
   const [raw, setRaw] = useState("");
   const [hash, setHash] = useState<string | null>(null);
+  const [created, setCreated] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // The list is what the account actually holds: native plus every trustline.
@@ -80,6 +81,12 @@ export default function SendPage() {
   const isAddress = StrKey.isValidEd25519PublicKey(destination);
   const isSelf = isAddress && destination === address;
 
+  // An address that is not on the ledger cannot be paid: it has to be created
+  // with XLM first. Asking Horizon now is what turns that into copy instead of a
+  // signed transaction the network rejects with `op_no_destination`.
+  const destinationAccount = useAccount(isAddress && !isSelf ? destination : null);
+  const destinationUnfunded = isAddress && destinationAccount.data?.exists === false;
+
   let amount: bigint | null = null;
   try {
     amount = raw.trim() === "" ? null : parseAmount(raw);
@@ -88,7 +95,11 @@ export default function SendPage() {
   }
 
   const tooMuch = amount !== null && spendable !== undefined && amount > spendable;
-  const canReview = isAddress && !isSelf && amount !== null && amount > 0n && !tooMuch;
+  const createsAccount = destinationUnfunded && token !== null && token.asset === null;
+  const cannotReceiveToken = destinationUnfunded && token !== null && token.asset !== null;
+  const belowMinimum = createsAccount && amount !== null && amount > 0n && amount < MIN_ACCOUNT_BALANCE;
+  const canReview =
+    isAddress && !isSelf && amount !== null && amount > 0n && !tooMuch && !belowMinimum && !cannotReceiveToken;
 
   const explorer = `https://stellar.expert/explorer/${net.key === "mainnet" ? "public" : "testnet"}/tx/${hash ?? ""}`;
 
@@ -106,6 +117,7 @@ export default function SendPage() {
     try {
       const result = await send.mutateAsync({ destination, asset: token.asset, amount });
       setHash(result.hash);
+      setCreated(result.createdAccount);
       setStep("sent");
     } catch (cause) {
       setError(
@@ -241,6 +253,15 @@ export default function SendPage() {
               )}
             </div>
 
+            {destinationUnfunded && (
+              <div className="pay-note-card" style={{ marginTop: 12 }}>
+                <p>
+                  <b>New address.</b> It is not on the ledger yet, so it has to be created before anything can
+                  reach it — an XLM payment does that, and it has to start with at least 1 XLM.
+                </p>
+              </div>
+            )}
+
             <div className="pay-acts">
               <button
                 type="button"
@@ -255,6 +276,39 @@ export default function SendPage() {
                 Continue
               </button>
             </div>
+          </section>
+        ) : step === "amount" && cannotReceiveToken && token !== null ? (
+          <section className="pay-card" aria-label={`This address cannot receive ${token.code} yet`}>
+            <div className="pay-eyebrow">Send · {token.code}</div>
+            <h1 style={{ fontSize: 19, fontWeight: 600, letterSpacing: "-0.02em", marginTop: 4 }}>
+              This address isn't on the ledger yet
+            </h1>
+            <p className="pay-sub" style={{ marginTop: 8 }}>
+              {destination.slice(0, 6)}…{destination.slice(-4)} has to exist before it can hold {token.code}, and
+              only an XLM payment can create it. Send at least 1 XLM first; {token.code} can follow once the
+              account is open.
+            </p>
+            <div className="pay-acts">
+              <button
+                type="button"
+                className="pay-btn blue"
+                style={{ gridColumn: "1 / -1" }}
+                onClick={() => {
+                  const native = tokens.find((entry) => entry.asset === null);
+                  if (native !== undefined) {
+                    setTokenKey(native.key);
+                    setRaw("");
+                    setError(null);
+                  }
+                }}
+              >
+                Send XLM instead
+              </button>
+            </div>
+            <p className="pay-flow-note" style={{ marginTop: 14 }}>
+              A {token.code} payment to an address that isn't open fails on the network, and the fee is spent
+              either way.
+            </p>
           </section>
         ) : step === "amount" ? (
           <section className="pay-card" aria-label="Amount">
@@ -284,13 +338,24 @@ export default function SendPage() {
               />
             </div>
 
-            <div className={`pay-hint${tooMuch ? " bad" : ""}`}>
+            <div className={`pay-hint${tooMuch || belowMinimum ? " bad" : ""}`}>
               {spendable === undefined
                 ? "Reading your balance…"
-                : tooMuch
-                  ? "That is more than this wallet can spend."
-                  : `Available ${formatAmount(spendable)} ${token.code}${token.asset === null ? " after the reserve" : ""}`}
+                : belowMinimum
+                  ? "A new account has to start with at least 1 XLM."
+                  : tooMuch
+                    ? "That is more than this wallet can spend."
+                    : `Available ${formatAmount(spendable)} ${token.code}${token.asset === null ? " after the reserve" : ""}`}
             </div>
+
+            {createsAccount && (
+              <div className="pay-note-card" style={{ marginTop: 12 }}>
+                <p>
+                  <b>New account.</b> This payment creates the address rather than paying it. The XLM you send
+                  is its opening balance, and 1 XLM of it becomes that account's own reserve.
+                </p>
+              </div>
+            )}
 
             <div className="pay-quick">
               {[5, 10, 25]
@@ -326,14 +391,15 @@ export default function SendPage() {
           </section>
         ) : step === "sent" ? (
           <section className="pay-card" aria-label="Payment sent">
-            <div className="pay-eyebrow">Sent</div>
+            <div className="pay-eyebrow">{created ? "Account created" : "Sent"}</div>
             <div className="pay-amt" style={{ marginTop: 10 }}>
               <span>{amount === null ? "" : formatAmount(amount)}</span>
               <span className="tick">{token.code}</span>
             </div>
             <p className="pay-sub" style={{ marginTop: 8 }}>
-              On its way to {destination.slice(0, 6)}…{destination.slice(-4)}. It is final once the ledger closes,
-              which takes about five seconds.
+              {created
+                ? `The account at ${destination.slice(0, 6)}…${destination.slice(-4)} is on the ledger now and holds this XLM. It can receive other tokens from here on.`
+                : `On its way to ${destination.slice(0, 6)}…${destination.slice(-4)}. It is final once the ledger closes, which takes about five seconds.`}
             </p>
             {hash !== null && (
               <p className="pay-sub" style={{ marginTop: 10, wordBreak: "break-all" }}>
@@ -359,6 +425,12 @@ export default function SendPage() {
                 <span>To</span>
                 <b style={{ wordBreak: "break-all", textAlign: "right", fontSize: 12 }}>{destination}</b>
               </div>
+              {createsAccount && (
+                <div className="d-row">
+                  <span>Operation</span>
+                  <b>Creates the account</b>
+                </div>
+              )}
               <div className="d-row">
                 <span>Amount</span>
                 <b>

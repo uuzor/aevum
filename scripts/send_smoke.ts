@@ -11,6 +11,7 @@ import { Asset, Horizon, Keypair, Networks, Operation, TransactionBuilder } from
 import { assertCanSpend, assertDestinationCanReceive, loadAccount } from '../web/src/aevum/stellar/account.ts'
 import { prepareContext, signAndSubmit } from '../web/src/aevum/stellar/execute.ts'
 import { buildPayment } from '../web/src/aevum/stellar/payments.ts'
+import { submitTransfer } from '../web/src/aevum/stellar/transfer.ts'
 import { KeypairWalletAdapter } from '../web/src/aevum/stellar/wallet.ts'
 import { networkConfig } from '../web/src/aevum/network.ts'
 import { DECIMALS, parseAmount } from '../web/src/aevum/money.ts'
@@ -86,5 +87,51 @@ pass('the recipient holds exactly the amount sent', {
   code: usdc.getCode(),
   ledger: submitted.ledger,
 })
+
+// An address that is not on the ledger yet cannot be paid: it has to be created,
+// and only XLM can do that. This drives the same `submitTransfer` the page calls.
+const newborn = Keypair.random().publicKey()
+const absent = await loadAccount(newborn)
+assert(!absent.exists, 'a fresh keypair must not be on the ledger already')
+pass('a fresh address is not on the ledger', { address: newborn })
+
+const opening = parseAmount('2')
+const created = await submitTransfer({
+  from: address,
+  wallet,
+  destination: newborn,
+  asset: null,
+  amount: opening,
+})
+assert(created.createdAccount, 'a transfer to an unopened address must create it, not pay it')
+pass('the transfer created the account', { hash: created.hash, ledger: created.ledger })
+
+const opened = await loadAccount(newborn)
+assert(opened.exists, 'the created account must exist now')
+const held = opened.balances.find((entry) => entry.asset === null)?.balance
+assert(
+  held === opening,
+  `the new account should hold exactly ${opening} stroops, holds ${held?.toString() ?? 'nothing'}`,
+)
+pass('the new account holds exactly its opening balance', {
+  balance: Number(held) / 10 ** DECIMALS,
+  address: newborn,
+})
+
+const never = Keypair.random().publicKey()
+let refused = ''
+try {
+  await submitTransfer({
+    from: address,
+    wallet,
+    destination: never,
+    asset: { code: usdc.getCode(), issuer: usdc.getIssuer() },
+    amount: parseAmount('1'),
+  })
+} catch (error) {
+  refused = (error as Error).message
+}
+assert(refused.includes('send it XLM first'), `a token to an unopened address should be refused, got ${refused}`)
+pass('a token transfer to an unopened address is refused before it is signed', { message: refused })
 
 console.log('\nall checks passed')

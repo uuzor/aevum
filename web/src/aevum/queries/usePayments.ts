@@ -9,15 +9,11 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Horizon } from "@stellar/stellar-sdk";
-import {
-  assertCanSpend,
-  assertDestinationCanReceive,
-  loadAccount,
-  type AssetRef,
-} from "../stellar/account";
+import { type AssetRef } from "../stellar/account";
 import { prepareContext, signAndSubmit, type SubmittedTransaction } from "../stellar/execute";
 import { currentNetwork, networkConfig } from "../network";
-import { buildPayment, buildTrustlineChange } from "../stellar/payments";
+import { buildTrustlineChange } from "../stellar/payments";
+import { submitTransfer, type TransferResult } from "../stellar/transfer";
 import { toAsset } from "../stellar/build";
 import { buildSwapTransaction, quoteSwap, type SwapQuote } from "../stellar/swap";
 import { server } from "../stellar/horizon";
@@ -43,24 +39,9 @@ export function useSendPayment(signer: Signer) {
       asset: AssetRef | null;
       amount: bigint;
       memo?: string;
-    }): Promise<SubmittedTransaction> => {
+    }): Promise<TransferResult> => {
       const { wallet, address } = requireSigner(signer);
-
-      const [source, destination, context] = await Promise.all([
-        loadAccount(address),
-        loadAccount(input.destination),
-        prepareContext(address, { memo: input.memo }),
-      ]);
-      assertDestinationCanReceive(destination, input.asset);
-      assertCanSpend(source, { asset: input.asset, amount: input.amount, fee: context.fee ?? 0n });
-
-      const xdr = buildPayment({
-        ...context,
-        destination: input.destination,
-        asset: input.asset,
-        amount: input.amount,
-      });
-      return signAndSubmit({ xdr, wallet });
+      return submitTransfer({ ...input, from: address, wallet });
     },
     onSuccess: (_result, input) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.account(signer.address ?? "none") });
