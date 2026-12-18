@@ -29,25 +29,29 @@ export function Providers({ children }: { children: ReactNode }) {
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={queryClient}>
         {/* Cavos owns the embedded-wallet login modal and the OAuth callback.
-            The app id is public by design; the API key stays server-side. */}
+            The app id is public by design; the API key stays server-side.
+
+            No `socialRecovery` or `deviceApproval`: both are enclave features that
+            must be enabled per environment in the Cavos dashboard first, and this
+            app has them off — requesting them fails sign-in with
+            `403 social_recovery_disabled` before a wallet exists. Turn them on in
+            the dashboard before adding the flags back. */}
         <CavosProvider
           config={{
             appId: env.cavos.appId ?? undefined,
             chains: ["stellar"],
             network: env.cavos.network,
             appSalt: env.cavos.appSalt,
-            socialRecovery: true,
-            deviceApproval: "enclave",
           }}
           modal={{ appName: "Aevum Pay", theme: "dark" }}
         >
-        <NetworkProvider>
-          {/* Stellar wallet state. Empty until the Cavos port is implemented, so
-              screens can call useWallet() without a connect button appearing. */}
-          <WalletProvider adapters={[]}>
-            <RainbowKit>{children}</RainbowKit>
-          </WalletProvider>
-        </NetworkProvider>
+          <NetworkProvider>
+            {/* Stellar wallet state. Empty until the Cavos port is implemented, so
+                screens can call useWallet() without a connect button appearing. */}
+            <WalletProvider adapters={[]}>
+              <RainbowKit>{children}</RainbowKit>
+            </WalletProvider>
+          </NetworkProvider>
         </CavosProvider>
       </QueryClientProvider>
     </WagmiProvider>

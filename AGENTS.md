@@ -23,6 +23,10 @@ pnpm refuses to relink it.
 - Two browser-only traps, both fixed and easy to reintroduce: `fetch` must stay bound
   (`globalThis.fetch.bind(globalThis)`) or it throws "Illegal invocation", and the API only answers
   CORS for origins in `CORS_ORIGINS` — the web host is not `AUTH_DOMAIN`.
+- `socialRecovery` and `deviceApproval` in the Cavos config are enclave features that must be
+  switched on per environment in the Cavos dashboard first. With them off, requesting them fails
+  sign-in with `403 social_recovery_disabled` from `/api/recovery/social/sessions`, before a wallet
+  exists. Do not copy those flags from the docs example without enabling them in the dashboard.
 - The Cavos app id is `e1f5ce79-be89-4fe9-ae54-c29bdaf2bcc2` (dashboard name "Aevumdrops"), set in
   `web/.env.local` as `NEXT_PUBLIC_CAVOS_APP_ID`. `CavosProvider` is mounted in
   `web/src/app/providers.tsx`; `useCavosAdapter()` turns the provider's wallet into a `WalletAdapter`.
