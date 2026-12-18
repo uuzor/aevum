@@ -147,7 +147,7 @@ export function BalanceCard() {
         <div className="pay-bal-label">{onFlow ? "Net flow" : "Balance"}</div>
 
         <div className="pay-bal-right">
-          <Link href="/add" className="pay-ib" aria-label={`Receive ${net.usdc.code}`}>
+          <Link href="/receive" className="pay-ib" aria-label={`Receive ${net.usdc.code}`}>
             <ReceiveIcon size={17} />
           </Link>
 
@@ -249,7 +249,7 @@ export function BalanceCard() {
             <button type="button" className="pay-btn blue" onClick={() => setSending(true)}>
               Send
             </button>
-            <Link href="/add" className="pay-btn dark">
+            <Link href="/receive" className="pay-btn dark">
               Receive
             </Link>
           </>

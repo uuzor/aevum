@@ -95,6 +95,26 @@
   text-align: left;
 }
 
+/* A QR is scanned by a camera, so it keeps its own light background and quiet
+   zone whatever the page theme is. */
+.pay-qr {
+  display: grid;
+  place-items: center;
+  width: max-content;
+  margin: 18px auto 0;
+  padding: 16px;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.pay-addr-box {
+  margin-top: 14px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: var(--pay-surface-2);
+  border: 1px solid var(--pay-line);
+}
+
 .pay a {
   color: inherit;
   text-decoration: none;

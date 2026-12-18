@@ -74,6 +74,11 @@ pnpm refuses to relink it.
 - The balance card has two faces and the icon button in its header flips them: the balance, and the
   net flow charted from the same payments the activity feed lists. Do not drop the flip — it is the
   only place net flow is shown.
+- `/receive` shows the connected account's own address: a QR of the raw `G…` string, the address, and a
+  copy button. The QR is `qrcode.react` and encodes the address alone — no `web+stellar:` URI — because
+  every Stellar wallet scans a bare address. The page also states the two things that make a receive
+  fail: an account that is not on the ledger yet (no reserve), and a missing trustline, which it offers
+  to add. Receiving is not in the sidebar; it is reached from the balance card.
 - Cavos has no name service. `@cavos/kit` exposes no username, handle or address book, and the only
   "name" in the docs is Telegram's `name`/`preferred_username` OIDC claim — an identity hint, never
   something that resolves to an address. An `@name` therefore needs our own registry (`profiles`) or
