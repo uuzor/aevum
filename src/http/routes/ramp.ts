@@ -165,6 +165,18 @@ export function registerRampRoutes(app: FastifyInstance, deps: AppDependencies):
     return deps.ramp.verify(session.address, id, transactionHash)
   })
 
+  app.get('/ramp/orders', async (request) => {
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    enforceRateLimit(readPerOwner, `owner:${session.address}`)
+
+    const query = request.query as Record<string, unknown>
+    return deps.ramp.list(session.address, {
+      limit: readLimit(query.limit),
+      cursor: readCursor(query.cursor),
+      direction: readDirection(query.direction),
+    })
+  })
+
   app.get('/ramp/orders/:id', async (request) => {
     const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
     enforceRateLimit(readPerOwner, `owner:${session.address}`)
@@ -212,6 +224,29 @@ function readAccountNumber(value: unknown): string {
     throw new ValidationError('accountNumber', 'accountNumber must be 4 to 34 digits')
   }
   return value.trim()
+}
+
+function readLimit(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined
+  const limit = Number(value)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    throw new ValidationError('limit', 'limit must be an integer from 1 to 100')
+  }
+  return limit
+}
+
+function readCursor(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined
+  if (typeof value !== 'string') throw new ValidationError('cursor', 'cursor must be a string')
+  return value
+}
+
+function readDirection(value: unknown): 'on' | 'off' | undefined {
+  if (value === undefined || value === null || value === '') return undefined
+  if (value !== 'on' && value !== 'off') {
+    throw new ValidationError('direction', "direction must be 'on' or 'off'")
+  }
+  return value
 }
 
 function readAmount(value: unknown): number {

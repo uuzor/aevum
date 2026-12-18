@@ -2,6 +2,7 @@
 // Creates one throwaway profile and deletes it again (CASCADE cleans the rest).
 // Run: node --env-file=.env scripts/db_smoke.ts
 import { randomUUID } from 'node:crypto'
+import { Keypair } from '@stellar/stellar-sdk'
 import {
   IdempotencyConflictError,
   connect,
@@ -19,6 +20,7 @@ import {
   isCheckViolation,
   isUniqueViolation,
   listInflightWithdrawals,
+  listRampOrdersForOwner,
   markProviderEventProcessed,
   recordProviderEvent,
   revokeSession,
@@ -33,6 +35,8 @@ import {
 
 const runId = randomUUID().slice(0, 8)
 const address = `SMOKE_${runId}`
+/** Extra profiles a check creates, so cleanup leaves nothing behind. */
+const borrowed: string[] = []
 const walletAddress = `GSMOKE${runId}`
 
 let failures = 0
@@ -84,6 +88,9 @@ async function cleanup(db: Database): Promise<void> {
   await db.query('DELETE FROM auth_nonces WHERE address = $1', [address])
   await db.query('DELETE FROM provider_events WHERE event_id LIKE $1', [`smoke-${runId}%`])
   await db.query('DELETE FROM profiles WHERE address = $1', [address])
+  for (const other of borrowed) {
+    await db.query('DELETE FROM profiles WHERE address = $1', [other])
+  }
 }
 
 const db = connect()
@@ -272,6 +279,97 @@ try {
     assert(reread.memo === '0c7b7714502e', 'ramp memo was lost')
     assert(owner.kyc_status === 'APPROVED', 'kyc status wrong')
     return { status: reread.status, memo: reread.memo, fiat: `${reread.fiat_amount} ${reread.fiat_currency}` }
+  })
+
+  await check('order listing pages by keyset without repeating or skipping', async () => {
+    const other = Keypair.random().publicKey()
+    borrowed.push(other)
+    await upsertProfile(db, other)
+    await upsertRampUser(db, { ownerAddress: other, gaianUserId: `gaian-other-${runId}`, kycStatus: 'APPROVED' })
+
+    const made: string[] = []
+    for (const n of [1, 2, 3]) {
+      const row = await createRampOrderIdempotent(db, {
+        ownerAddress: address,
+        gaianOrderId: `order-page-${n}-${runId}`,
+        quoteId: `quote-page-${n}-${runId}`,
+        direction: n === 3 ? 'off' : 'on',
+        ...(n === 3
+          ? {
+              payout: {
+                country: 'PH',
+                bankCode: '010530000',
+                accountNumber: '1234567890',
+                beneficiaryName: 'A Beneficiary',
+              },
+            }
+          : {}),
+        status: 'awaiting_deposit',
+        statusLabel: 'awaiting_deposit',
+        fiatAmount: '100',
+        fiatCurrency: n === 3 ? 'PHP' : 'VND',
+        settlementAmount: '1.5',
+        settlementCurrency: 'USDC',
+        depositAddress: 'GCE3JK7N6WXBDEHGL3NCNPWAW7CWKFTZRIBQG4BFPHXAS6WIST2PWRUD',
+        memo: `memo-${n}`,
+        referenceId: `ro-page-${n}-${runId}`,
+        requestHash: hashRequest({ quoteId: `quote-page-${n}-${runId}` }),
+      })
+      made.push(row.record.id)
+    }
+
+    // A row belonging to someone else must never appear in this owner's feed.
+    await createRampOrderIdempotent(db, {
+      ownerAddress: other,
+      gaianOrderId: `order-other-${runId}`,
+      quoteId: `quote-other-${runId}`,
+      direction: 'on',
+      status: 'awaiting_deposit',
+      fiatAmount: '10',
+      fiatCurrency: 'VND',
+      settlementAmount: '0.1',
+      settlementCurrency: 'USDC',
+      depositAddress: 'GCE3JK7N6WXBDEHGL3NCNPWAW7CWKFTZRIBQG4BFPHXAS6WIST2PWRUD',
+      memo: 'memo-other',
+      referenceId: `ro-other-${runId}`,
+      requestHash: hashRequest({ quoteId: `quote-other-${runId}` }),
+    })
+
+    const firstPage = await listRampOrdersForOwner(db, { ownerAddress: address, limit: 2 })
+    assert(firstPage.length === 2, `first page had ${firstPage.length} rows`)
+    const oldest = firstPage[firstPage.length - 1]!
+    const secondPage = await listRampOrdersForOwner(db, {
+      ownerAddress: address,
+      limit: 10,
+      before: { createdAt: oldest.created_at, id: oldest.id },
+    })
+
+    const seen = [...firstPage, ...secondPage].map((row) => row.id)
+    assert(new Set(seen).size === seen.length, 'a row appeared on both pages')
+    assert(made.every((id) => seen.includes(id)), 'an order was skipped by paging')
+    assert(
+      seen.every((id) => id !== `order-other-${runId}`),
+      'another owner\'s order leaked into the feed',
+    )
+
+    const payouts = await listRampOrdersForOwner(db, {
+      ownerAddress: address,
+      limit: 10,
+      direction: 'off',
+    })
+    assert(payouts.every((row) => row.direction === 'off'), 'direction filter let an on-ramp through')
+    assert(payouts.some((row) => row.id === made[2]), 'the payout order is missing from its own filter')
+
+    const created = seen.map((id) => {
+      const row = [...firstPage, ...secondPage].find((candidate) => candidate.id === id)!
+      return row.created_at.getTime()
+    })
+    assert(
+      created.every((value, index) => index === 0 || created[index - 1]! >= value),
+      'the feed is not newest first',
+    )
+
+    return { paged: seen.length, payouts: payouts.length }
   })
 
   await check('sessions revoke and nonces are single use', async () => {

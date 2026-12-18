@@ -264,17 +264,31 @@ try {
     }
   })
 
+  // Market access is derived from KYC on the vendor side and lands a moment
+  // after the user status flips, so this converges within the same deadline
+  // instead of reading once and failing on the gap.
   await check('markets open once KYC is approved', async () => {
-    const response = await call('GET', `/ramp/users/${rampUserId}/markets`, { token })
-    assert(response.status === 200, `expected 200, got ${response.status} ${JSON.stringify(response.body)}`)
-    const markets = response.body?.markets as Record<string, { status: string }>
+    const started = Date.now()
+    let markets: Record<string, { status: string }> = {}
+    let reads = 0
+
+    while (Date.now() - started < KYC_DEADLINE_MS) {
+      const response = await call('GET', `/ramp/users/${rampUserId}/markets`, { token })
+      assert(response.status === 200, `expected 200, got ${response.status} ${JSON.stringify(response.body)}`)
+      markets = response.body?.markets as Record<string, { status: string }>
+      reads += 1
+      const statuses = Object.values(markets)
+      if (statuses.length > 0 && statuses.every((market) => market.status === 'APPROVED')) break
+      await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
+    }
+
     const statuses = Object.values(markets)
     assert(statuses.length > 0, 'no markets returned')
     assert(
       statuses.every((market) => market.status === 'APPROVED'),
-      `not all markets approved: ${JSON.stringify(markets).slice(0, 160)}`,
+      `not all markets approved after ${reads} reads: ${JSON.stringify(markets).slice(0, 160)}`,
     )
-    return { markets: statuses.length, status: 'APPROVED' }
+    return { markets: statuses.length, status: 'APPROVED', reads, afterMs: Date.now() - started }
   })
 
   await check('the approved status is served from our own row', async () => {
@@ -420,6 +434,44 @@ try {
     const b = (second.body?.order as Record<string, unknown>).updatedAt
     assert(a === b, `second read refreshed from the vendor: ${String(a)} -> ${String(b)}`)
     return { updatedAt: a }
+  })
+
+  await check('the feed lists this caller\'s orders, newest first', async () => {
+    const response = await call('GET', '/ramp/orders', { token })
+    assert(response.status === 200, `expected 200, got ${response.status}`)
+    const orders = response.body?.orders as Array<Record<string, unknown>>
+    assert(Array.isArray(orders), 'orders is not an array')
+    assert(
+      orders.some((order) => order.id === orderId),
+      'the order just placed is missing from the feed',
+    )
+    const stamps = orders.map((order) => String(order.createdAt))
+    const sorted = [...stamps].sort().reverse()
+    assert(stamps.join() === sorted.join(), 'the feed is not newest first')
+    return { count: orders.length, newest: orders[0]?.id }
+  })
+
+  await check('another caller\'s feed is empty, not shared', async () => {
+    const response = await call('GET', '/ramp/orders', { token: other.token })
+    assert(response.status === 200, `expected 200, got ${response.status}`)
+    const orders = response.body?.orders as unknown[]
+    assert(orders.length === 0, `${orders.length} orders leaked to another caller`)
+    return { count: orders.length }
+  })
+
+  await check('a cursor this API did not issue is refused', async () => {
+    const response = await call('GET', '/ramp/orders?cursor=not-a-cursor', { token })
+    assert(response.status === 400, `expected 400, got ${response.status}`)
+    assert(errorCode(response.body) === 'VALIDATION_FAILED', `code ${String(errorCode(response.body))}`)
+    return { status: response.status, code: errorCode(response.body) }
+  })
+
+  await check('the direction filter keeps payouts out of the on-ramp feed', async () => {
+    const response = await call('GET', '/ramp/orders?direction=off', { token })
+    assert(response.status === 200, `expected 200, got ${response.status}`)
+    const orders = response.body?.orders as Array<Record<string, unknown>>
+    assert(orders.every((order) => order.direction === 'off'), 'an on-ramp order passed the filter')
+    return { count: orders.length }
   })
 
   // The vendor answers 200 for a failed verification, so the only honest signal

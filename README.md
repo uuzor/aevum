@@ -13,7 +13,7 @@ This repository is the backend. A Next.js frontend lives in [`web/`](web/).
 
 Every route below is implemented and verified against the live vendor sandboxes.
 
-Twenty-four routes, all under `/v1`. `:id` is always our own UUID, scoped to the caller.
+Twenty-five routes, all under `/v1`. `:id` is always our own UUID, scoped to the caller.
 
 | Area | Routes | Notes |
 | - | - | - |
@@ -21,7 +21,7 @@ Twenty-four routes, all under `/v1`. `:id` is always our own UUID, scoped to the
 | Auth | `POST /auth/nonce`, `/auth/verify`, `/auth/refresh`, `/auth/logout`, `GET /me` | sign in by Stellar signature; no passwords |
 | Profiles | `PUT /profiles/me`, `GET /profiles/:username` | usernames are reserved atomically; unclaimed reads `404` |
 | Ramp identity | `POST /ramp/users`, `GET /ramp/users/:id`, `POST /ramp/users/:id/kyc-link`, `GET /ramp/users/:id/markets`, `POST /ramp/users/:id/wallet` | Gaian KYC, open corridors, linked addresses |
-| Ramp orders | `POST /ramp/quote`, `POST /ramp/orders`, `POST /ramp/orders/:id/verify`, `GET /ramp/orders/:id` | quote → order → sign → verify → status |
+| Ramp orders | `POST /ramp/quote`, `POST /ramp/orders`, `POST /ramp/orders/:id/verify`, `GET /ramp/orders/:id`, `GET /ramp/orders` | quote → order → sign → verify → status → history |
 | Off-ramp | `GET /ramp/banks`, `POST /ramp/payout-accounts/verify`, `POST /ramp/sell/quote` | fiat out to a bank account; consumes the same order route |
 | Wallets | `POST /wallets/provision`, `GET /wallets`, `POST /wallets/:id/withdraw`, `GET /wallets/:id/withdrawals/:withdrawalId` | Fystack MPC; withdrawals may sit in `PENDING_APPROVAL` |
 
@@ -41,6 +41,7 @@ POST /ramp/orders              { quoteId } + Idempotency-Key -> unsigned XDR
    ...the browser signs the XDR...
 POST /ramp/orders/:id/verify   { txHash } -> verified, refreshed status
 GET  /ramp/orders/:id          status, with a cache window
+GET  /ramp/orders              the activity feed: this caller's orders, newest first
 ```
 
 ### The off-ramp, end to end
@@ -53,7 +54,11 @@ POST /ramp/orders                              { quoteId } + Idempotency-Key -> 
    ...the browser signs the same USDC payment as an on-ramp...
 POST /ramp/orders/:id/verify                   { txHash } -> verified, refreshed status
 GET  /ramp/orders/:id                          direction "off", with the bank it pays
+GET  /ramp/orders?direction=off                the feed, payouts only
 ```
+
+`GET /ramp/orders` pages with an opaque `nextCursor` and reads stored rows, so a page of twenty
+costs no vendor calls; `GET /ramp/orders/:id` is the one that refreshes live status.
 
 The order pipeline is shared, because Gaian's is: `placeOrder` consumes a QR quote and a bank quote
 the same way, and both produce a USDC payment from the payer. What differs is the quote, and the

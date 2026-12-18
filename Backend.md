@@ -383,7 +383,7 @@ resolves in place. The approval surface stays theirs; the record, state and audi
 
 ## 5. API surface
 
-Twenty-four routes. Everything is `/v1`.
+Twenty-five routes. Everything is `/v1`.
 
 ```
 POST   /auth/nonce                         { address, purpose? } -> challenge to sign
@@ -407,6 +407,7 @@ POST   /ramp/payout-accounts/verify        { country, accountNumber, bankCode } 
 POST   /ramp/sell/quote                    { country, accountNumber, bankCode, amount } -> 200 payout quote
 POST   /ramp/orders                        { quoteId } + Idempotency-Key -> 201 order, 200 on replay
 POST   /ramp/orders/:id/verify             { txHash } -> 200 { verified, statusLabel, order }
+GET    /ramp/orders                        ?limit&cursor&direction -> 200 { orders, nextCursor }
 GET    /ramp/orders/:id                    -> 200 order (refreshes status if stale)
 
 POST   /wallets/provision                  { label?, walletType? } -> 201 wallet, 200 on replay
@@ -430,7 +431,7 @@ request body.
 the API key lives here. It is the one money-moving route that is not a mere record write, so it
 carries `Idempotency-Key`.
 
-All twenty-four are built and covered by the smoke suites. The status codes are part of the
+All twenty-five are built and covered by the smoke suites. The status codes are part of the
 contract — `201` and `202` mean "accepted now", `200` means "you already asked for this".
 
 The caller's key is **not** forwarded to Fystack. Fystack rejects any `X-Idempotency-Key` that is
@@ -601,7 +602,8 @@ poller reads: terminal rows are never re-read. `updated_at` is maintained by a t
 by every caller remembering to set it.
 
 `ramp_orders` is a record of what the user did, not a source of truth — Gaian is authoritative,
-and `GET /ramp/orders/:id` refreshes from upstream.
+and `GET /ramp/orders/:id` refreshes from upstream. The feed does not: a page of twenty would be
+twenty vendor calls, and finding an order is not watching one.
 
 ---
 

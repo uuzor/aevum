@@ -142,6 +142,40 @@ export async function findRampOrderForOwner(
   ])
 }
 
+export interface ListRampOrdersInput {
+  ownerAddress: string
+  limit: number
+  direction?: RampDirection
+  /** Exclusive upper bound on `(created_at, id)`: the last row of the previous page. */
+  before?: { createdAt: Date; id: string }
+}
+
+/**
+ * Keyset pagination, not OFFSET. Orders are written continuously, and a row
+ * landing between two OFFSET queries shifts the page boundary so the client sees
+ * one order twice and misses another.
+ */
+export async function listRampOrdersForOwner(
+  db: Queryable,
+  input: ListRampOrdersInput,
+): Promise<RampOrderRow[]> {
+  return db.query<RampOrderRow>(
+    `SELECT * FROM ramp_orders
+      WHERE owner_address = $1
+        AND ($2::text IS NULL OR direction = $2)
+        AND ($3::timestamptz IS NULL OR (created_at, id) < ($3::timestamptz, $4::uuid))
+      ORDER BY created_at DESC, id DESC
+      LIMIT $5`,
+    [
+      input.ownerAddress,
+      input.direction ?? null,
+      input.before?.createdAt ?? null,
+      input.before?.id ?? null,
+      input.limit,
+    ],
+  )
+}
+
 /** Gaian is authoritative; this caches the last observed state for the UI. */
 export async function updateRampOrderStatus(
   db: Queryable,

@@ -50,7 +50,7 @@ async function check(name: string, fn: () => unknown): Promise<void> {
   }
 }
 
-function assert(condition: unknown, message: string): void {
+function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
 }
 
@@ -331,6 +331,60 @@ await check('the order reads back awaiting a deposit, still pointing at the bank
   assert(read.direction === 'off', `direction ${String(read.direction)}`)
   assert((read.payout as Record<string, unknown>)?.accountNumber === PH_ACCOUNT, 'payout lost')
   return { statusLabel: read.statusLabel, direction: read.direction }
+})
+
+await check('the feed shows the payout with the bank it pays', async () => {
+  const response = await call('GET', '/ramp/orders?direction=off', { token: payer.token })
+  assert(response.status === 200, `expected 200, got ${response.status}`)
+  const orders = response.body?.orders as Array<Record<string, unknown>>
+  const mine = orders.find((entry) => entry.id === orderId)
+  assert(mine !== undefined, 'the payout order is missing from the feed')
+  assert(mine.direction === 'off', `direction ${String(mine.direction)}`)
+  assert(
+    (mine.payout as Record<string, unknown>)?.accountNumber === PH_ACCOUNT,
+    'the feed lost the payout account',
+  )
+  return { count: orders.length, first: orders[0]?.id }
+})
+
+// A second payout, so paging has something to page through: one order proves
+// nothing about a cursor, and a page size of one would always look complete.
+const secondQuote = await call('POST', '/ramp/sell/quote', {
+  token: payer.token,
+  payload: { country: 'PH', accountNumber: PH_ACCOUNT, bankCode: PH_BANK_CODE, amount: 12_000 },
+})
+assert(secondQuote.status === 200, `second quote failed: ${secondQuote.status}`)
+const secondOrder = await call('POST', '/ramp/orders', {
+  token: payer.token,
+  payload: { quoteId: String((secondQuote.body as Record<string, unknown>).quoteId) },
+  key: `offramp-second-order-${tag}`,
+})
+assert(secondOrder.status === 201, `second order failed: ${secondOrder.status}`)
+const secondOrderId = String((secondOrder.body?.order as Record<string, unknown>).id)
+
+await check('paging walks every payout exactly once', async () => {
+  const first = await call('GET', '/ramp/orders?limit=1&direction=off', { token: payer.token })
+  assert(first.status === 200, `expected 200, got ${first.status}`)
+  const cursor = first.body?.nextCursor
+  assert(typeof cursor === 'string', `expected a cursor, got ${String(cursor)}`)
+
+  const second = await call(
+    'GET',
+    `/ramp/orders?limit=1&direction=off&cursor=${encodeURIComponent(cursor)}`,
+    { token: payer.token },
+  )
+  assert(second.status === 200, `expected 200, got ${second.status}`)
+
+  const firstId = (first.body?.orders as Array<Record<string, unknown>>)[0]?.id
+  const secondId = (second.body?.orders as Array<Record<string, unknown>>)[0]?.id
+  assert(firstId !== secondId, 'the second page repeated the first')
+  assert(
+    [firstId, secondId].sort().join() === [orderId, secondOrderId].sort().join(),
+    `paged ${String(firstId)} and ${String(secondId)}, expected the two payouts`,
+  )
+  // Two orders, page size one: the second page is the end, and says so.
+  assert(second.body?.nextCursor === null, 'the last page still offered a cursor')
+  return { first: firstId, second: secondId, end: true }
 })
 
 // The vendor answers 200 for a failed verification, so `verified` is the only

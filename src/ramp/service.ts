@@ -11,6 +11,7 @@ import {
   findRampQuote,
   findRampUserById,
   findRampUserForOwner,
+  listRampOrdersForOwner,
   updateRampOrderStatus,
   updateRampUserKyc,
   upsertRampUser,
@@ -18,7 +19,7 @@ import {
 import { listWalletsForOwner } from '../db/repositories/wallets.ts'
 import type { RampOrderRow, RampPayout, RampUserRow } from '../db/types.ts'
 import { trimTrailingZeros } from '../db/values.ts'
-import { AppError } from '../http/errors.ts'
+import { AppError, ValidationError } from '../http/errors.ts'
 import { IntegrationError } from '../integrations/errors.ts'
 import type { GaianClientApi } from '../integrations/gaian.ts'
 import {
@@ -96,6 +97,19 @@ export interface SellQuoteView {
   payout: RampPayout
 }
 
+export interface ListOrdersInput {
+  limit?: number
+  /** Opaque, from the previous page's `nextCursor`. */
+  cursor?: string
+  direction?: 'on' | 'off'
+}
+
+export interface OrderPage {
+  orders: RampOrderView[]
+  /** Null when this is the last page. */
+  nextCursor: string | null
+}
+
 export interface PayoutAccountView {
   country: string
   accountNumber: string
@@ -114,6 +128,10 @@ export interface RampWalletLinkView {
    */
   settlementAddress: string | null
 }
+
+const DEFAULT_PAGE_SIZE = 20
+const MAX_PAGE_SIZE = 100
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export interface RampServiceDeps {
   db: Database
@@ -151,6 +169,7 @@ export interface RampService {
     transactionHash: string,
   ): Promise<{ verified: boolean; statusLabel: string; message: string; order: RampOrderView }>
   order(ownerAddress: string, id: string): Promise<RampOrderView>
+  list(ownerAddress: string, input: ListOrdersInput): Promise<OrderPage>
 }
 
 /**
@@ -197,6 +216,26 @@ export function createRampService(deps: RampServiceDeps): RampService {
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
     }
+  }
+
+  function encodeCursor(row: RampOrderRow): string {
+    return Buffer.from(`${row.created_at.toISOString()}|${row.id}`).toString('base64url')
+  }
+
+  /**
+   * A cursor is opaque on purpose: clients should pass it back, not take it
+   * apart, so a malformed one is a client bug and is refused rather than
+   * silently treated as "start from the beginning".
+   */
+  function decodeCursor(cursor: string): { createdAt: Date; id: string } {
+    const raw = Buffer.from(cursor, 'base64url').toString('utf8')
+    const separator = raw.lastIndexOf('|')
+    const createdAt = new Date(raw.slice(0, Math.max(separator, 0)))
+    const id = separator === -1 ? '' : raw.slice(separator + 1)
+    if (Number.isNaN(createdAt.getTime()) || !UUID_PATTERN.test(id)) {
+      throw new ValidationError('cursor', 'cursor is not one this API issued')
+    }
+    return { createdAt, id }
   }
 
   function toPayoutView(row: RampOrderRow): RampPayout | null {
@@ -573,6 +612,30 @@ export function createRampService(deps: RampServiceDeps): RampService {
         statusLabel: result.statusLabel,
         message: result.message,
         order: toOrderView(updated ?? row),
+      }
+    },
+
+    /**
+     * The activity feed. It reads stored rows and does not refresh from the
+     * vendor: a page of twenty would be twenty vendor calls, and the list is for
+     * finding an order, not for watching one. `order()` is where a client polls
+     * live status.
+     */
+    async list(ownerAddress, input) {
+      const limit = Math.min(Math.max(input.limit ?? DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE)
+      const rows = await listRampOrdersForOwner(db, {
+        ownerAddress,
+        // One extra row answers "is there another page" without a count query.
+        limit: limit + 1,
+        direction: input.direction,
+        ...(input.cursor === undefined ? {} : { before: decodeCursor(input.cursor) }),
+      })
+
+      const page = rows.slice(0, limit)
+      const last = page[page.length - 1]
+      return {
+        orders: page.map(toOrderView),
+        nextCursor: rows.length > limit && last !== undefined ? encodeCursor(last) : null,
       }
     },
 
