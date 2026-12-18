@@ -1042,6 +1042,53 @@
   letter-spacing: 0;
 }
 
+.pay-av.token.bare {
+  background: none;
+  box-shadow: none;
+}
+
+.pay-av.token img,
+.pay-av.token svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pay-av.token.xlm svg {
+  width: 24px;
+  height: auto;
+}
+
+.pay-row-note.warn {
+  color: var(--pay-warn);
+}
+
+.pay-points {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--pay-sub);
+}
+
+.pay-points li::marker {
+  color: var(--pay-faint);
+}
+
+.pay-points code {
+  font-size: 11.5px;
+  color: var(--pay-ink);
+}
+
+.pay-stocks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .pay-av.token.xlm {
   background: linear-gradient(140deg, #33353d, #0d0e11);
   color: #fff;

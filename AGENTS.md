@@ -83,14 +83,28 @@ pnpm refuses to relink it.
 - The balance card has two faces and the icon button in its header flips them: the balance, and the
   net flow charted from the same payments the activity feed lists. Do not drop the flip — it is the
   only place net flow is shown.
-- The token list under the balance card is `TokenList`: one row per balance Horizon returns, native
-  first, then USDC, then the rest by code. Identity (glyph, name, issuer) sits left, amount and money
-  sit right as `unit price · value`. Prices come from `useTokenPrice` in
-  `web/src/aevum/queries/usePrices.ts`, which quotes ten units of the asset for USDC through Stellar
-  path finding — the DEX rate, not an oracle. USDC is the unit, so it is 1 by definition; an asset
-  with no path to USDC says "no quote" and is not an error (the query has `retry: false`). The list
-  renders nothing while signed out or when the account is not on the ledger, because the balance
-  card above already says that in one place.
+- The token list under the balance card is `TokenList`, with two tabs. Tokens: one row per balance
+  Horizon returns, native first, then USDC, then the rest by code; identity (logo, name, issuer
+  domain) left, amount and money right as `unit price · value`. Stocks: `StocksPanel`, which exists
+  to answer the question, not to list anything — see the next bullet.
+- Prices come from `useTokenPrice` (`web/src/aevum/queries/usePrices.ts`), which quotes ten units of
+  the asset for USDC through Stellar path finding — the DEX rate, not an oracle. USDC is the unit, so
+  it is 1 by definition; an asset with no path says "no quote" and is not an error (`retry: false`).
+- **A code is not an identity.** `web/src/aevum/stellar/catalog.ts` matches on `code + issuer` against
+  issuers verified by `home_domain` and `stellar.toml`, and everything else renders as "Unverified"
+  in amber. This is not decoration: mainnet holds fifty issuers of "EURC" (`circle-assets.com`,
+  `goldmansachs.ripplebank.si`, `blackrock.com.se`) and roughly as many of "USDC". The catalog is a
+  snapshot read on 2026-12-16 and covers XLM (native), Circle USDC/EURC, Franklin BENJI and Ondo
+  USDY. A runtime toml check is the obvious next step; do not add an entry that was not verified
+  from the issuer's own domain.
+- There is no tokenized equity on Stellar, verified or liquid. Every stock ticker that exists
+  (TSLA, AAPL, NVDA, MSFT, AMZN, SPY, QQQ, COIN, MSTR) is an impostor issuer: `nasdaqstellar.org`
+  serves a certificate for another host, `blackrock.com.se` does not resolve, `xstocks.xai.trading`
+  names itself as its own organisation, and the books we sampled have asks and no bids. Tokenized
+  equities do trade on Solana, Ethereum, Arbitrum and Base (xStocks) and Avalanche (Dinari), none of
+  which settle on Stellar. What Stellar does have is funds: BENJI ($1,413 accounts) and USDY (3,459
+  accounts, and $541M of Ondo's TVL). So the Stocks tab explains this instead of inventing rows, and
+  any future stock feature needs a verified issuer here before it needs a UI.
 - The header's account control is `AccountMenu`: a sign-in button while signed out, and once signed in
   a menu with the Cavos identity (name, then email), the XLM that is actually spendable (balance minus
   the reserve), the address with a copy button, and sign out. It is the only sign-out in the app.
