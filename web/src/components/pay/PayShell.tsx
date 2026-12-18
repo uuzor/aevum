@@ -88,12 +88,12 @@ export function PayShell({ children }: { children: ReactNode }) {
               <span className="pay-brand-mark" aria-hidden="true" />
               <span>Aevum Pay</span>
             </Link>
+            <span className="pay-net" title="Stellar mainnet">
+              <span className="dot" aria-hidden="true" />
+              Main
+            </span>
             <div className="pay-top-end">
               <StellarNetworkSwitch />
-              <span className="pay-net" title="Stellar mainnet">
-                <span className="dot" aria-hidden="true" />
-                Main
-              </span>
               <ConnectWalletButton small label="Sign in" />
             </div>
           </header>
