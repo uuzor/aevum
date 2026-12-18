@@ -62,12 +62,18 @@ pnpm refuses to relink it.
   `web/.env.local` as `NEXT_PUBLIC_CAVOS_APP_ID`. `CavosProvider` is mounted in
   `web/src/app/providers.tsx`; `useCavosAdapter()` turns the provider's wallet into a `WalletAdapter`.
   Email sign-in is `openModal()`, not `login()` — `login()` only takes OAuth providers.
-- `/send` is the Stellar transfer, in one page with three states (form, review, sent) and no
-  sidebar. It reads the account and fee stats from Horizon, preflights with `assertCanSpend` and
-  `assertDestinationCanReceive` (the hook does that), signs through the wallet adapter and links the
-  hash on stellar.expert. It needs no API session: a payment is Horizon and a signature. The
+- `/send` is the Stellar transfer, in one page with five states and no sidebar: token, address,
+  amount, review, sent. The token list is the account's own balances, so it offers exactly what this
+  wallet can move — native XLM plus every trustline, USDC first. XLM's spendable amount is the
+  balance minus `nativeReserve(subentryCount)` minus the fee, because the account cannot send that
+  reserve away. It reads the account and fee stats from Horizon, preflights with `assertCanSpend`
+  and `assertDestinationCanReceive` (the hook does that), signs through the wallet adapter and links
+  the hash on stellar.expert. It needs no API session: a payment is Horizon and a signature. The
   validation the page does on its own is only about shape — a valid `G…` address, not your own,
-  seven decimals at most, not more than the USDC balance.
+  seven decimals at most, not more than the spendable balance.
+- The balance card has two faces and the icon button in its header flips them: the balance, and the
+  net flow charted from the same payments the activity feed lists. Do not drop the flip — it is the
+  only place net flow is shown.
 - Cavos has no name service. `@cavos/kit` exposes no username, handle or address book, and the only
   "name" in the docs is Telegram's `name`/`preferred_username` OIDC claim — an identity hint, never
   something that resolves to an address. An `@name` therefore needs our own registry (`profiles`) or
