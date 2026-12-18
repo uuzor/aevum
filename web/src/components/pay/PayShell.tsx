@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { useAccount } from "wagmi";
 import { useNetwork } from "@/lib/network";
 import { ConnectWalletButton } from "./ConnectWalletButton";
+import { StellarNetworkSwitch } from "./StellarNetworkSwitch";
 import { usePay } from "@/lib/pay/store";
 import { ActivityIcon, HomeIcon, KeyIcon, SavingsIcon, SettingsIcon } from "./icons";
 
@@ -88,10 +89,7 @@ export function PayShell({ children }: { children: ReactNode }) {
               <span>Aevum Pay</span>
             </Link>
             <div className="pay-top-end">
-              <span className="pay-net" title={`${net.label} · chain ${net.chain.id}`}>
-                <span className="dot" aria-hidden="true" />
-                {net.label}
-              </span>
+              <StellarNetworkSwitch />
               <ConnectWalletButton small label="Sign in" />
             </div>
           </header>
