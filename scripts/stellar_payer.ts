@@ -6,9 +6,14 @@
 //   3. adds a USDC trustline if it is missing
 //   4. prints the address and balances, never the secret
 //
-// Run: node scripts/stellar_payer.ts
+// `--buy <usdc>` additionally buys that much USDC from the testnet DEX with
+// friendbot XLM, for when the faucet is slow or refuses. It is real USDC from
+// the same issuer, bought at the best ask with a buffer on both sides.
+//
+// Run: node scripts/stellar_payer.ts [--buy 60]
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { Asset, Horizon, Keypair, Networks, Operation, TransactionBuilder } from '@stellar/stellar-sdk'
+import { buildSwapTransaction, quoteSwap } from '../src/stellar/swap.ts'
 
 const HORIZON = 'https://horizon-testnet.stellar.org'
 const FRIENDBOT = 'https://friendbot.stellar.org'
@@ -51,6 +56,39 @@ function usdcLine(account: Horizon.AccountResponse) {
   return undefined
 }
 
+async function buyUsdc(
+  server: Horizon.Server,
+  keypair: Keypair,
+  account: Horizon.AccountResponse,
+  want: number,
+): Promise<void> {
+  // Quote a probe first to learn the rate, then quote the amount that actually
+  // buys the target. Path finding is the only trustworthy rate here.
+  const probe = await quoteSwap(server, {
+    send: Asset.native(),
+    receive: USDC,
+    sendAmount: '10',
+  })
+  const perXlm = Number(probe.expectedReceive) / 10
+  if (!(perXlm > 0)) throw new Error('path finding returned no USDC for 10 XLM')
+
+  // 3% over, so a book that moved between the two calls still fills above target.
+  const sendAmount = ((want / perXlm) * 1.03).toFixed(7)
+  const quote = await quoteSwap(server, { send: Asset.native(), receive: USDC, sendAmount })
+
+  const transaction = buildSwapTransaction({
+    account,
+    destination: keypair.publicKey(),
+    quote,
+    networkPassphrase: Networks.TESTNET,
+  })
+  transaction.sign(keypair)
+  await server.submitTransaction(transaction)
+  console.log(
+    `bought       ${quote.sendAmount} XLM for up to ${quote.expectedReceive} USDC (floor ${quote.minimumReceive})`,
+  )
+}
+
 async function main(): Promise<void> {
   const { keypair, created } = loadOrCreateKeypair()
   const pub = keypair.publicKey()
@@ -87,6 +125,14 @@ async function main(): Promise<void> {
     account = await server.loadAccount(pub)
   } else {
     console.log(`trustline    already present, limit ${before.limit ?? 'unset'}`)
+  }
+
+  const buyIndex = process.argv.indexOf('--buy')
+  if (buyIndex !== -1) {
+    const want = Number(process.argv[buyIndex + 1])
+    if (!Number.isFinite(want) || want <= 0) throw new Error('--buy wants a positive USDC amount')
+    await buyUsdc(server, keypair, account, want)
+    account = await server.loadAccount(pub)
   }
 
   const line = usdcLine(account)

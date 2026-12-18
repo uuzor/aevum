@@ -1268,12 +1268,70 @@ report the vendor's `502`. `POST /ramp/payout-accounts/verify` passes the vendor
 through untouched — including `false`, which is a normal answer to a typo and not an error — and in
 sandbox that flag is always `true` because the vendor does not validate there.
 
-The fifteen checks in `npm run offramp:smoke` cover the payout path end to end in the PH corridor:
+The seventeen checks in `npm run offramp:smoke` cover the payout path end to end in the PH corridor:
 session required, country validated before the vendor is called, account verification shape, the
 bank list's mapped failure, a live quote, the USD floor refusal, a corridor refusal for this
 identity, the order carrying its payout, the envelope paying USDC from the payer to the vendor for
 exactly the quoted amount, idempotent replay, single-use quotes, cross-caller isolation, the stored
-direction on read, and a bogus hash verifying as `false`.
+direction on read, the feed showing the payout with its bank, paging two payouts one at a time
+without repeating either, and a bogus hash verifying as `false`.
 
 Not verified: the paid leg. No payout has been funded, so `payment_received → completed` on an
 off-ramp order has never been observed — the same gap as 18.1, for the same reason.
+
+---
+
+## 19. Swaps (XLM to USDC and back)
+
+`src/stellar/swap.ts` is the reference implementation, and the shape the frontend should follow.
+Two functions, split so that signing stays with whoever holds the key:
+
+- `quoteSwap(server, { send, receive, sendAmount, slippageBps })` returns the expected output, a
+  floor, and the intermediate path.
+- `buildSwapTransaction({ account, destination, quote, networkPassphrase })` returns an **unsigned**
+  transaction. A script signs it with a keypair; a browser hands it to the wallet.
+
+### 19.1 Quote with path finding, never the order book
+
+`GET /paths/strict-send?source_asset_type=native&source_amount=10&destination_assets=USDC:<issuer>`
+answers "what does this actually deliver". Its `destination_amount` is the quote and its `path` is
+passed into the transaction unchanged.
+
+The order book is the wrong source. `GET /order_book` reports `price` as counter per base, which
+reads as the inverse of what a caller expects when they ask what one XLM buys. Computing a send
+amount from it backwards put the transaction's `destMin` above the real fill and the network
+rejected it with `op_under_dest_min` — the transaction was built correctly and priced wrongly.
+
+### 19.2 Building and submitting
+
+```ts
+const quote = await quoteSwap(server, { send: Asset.native(), receive: USDC, sendAmount: '23' })
+const tx = buildSwapTransaction({ account, destination: payer, quote, networkPassphrase: Networks.TESTNET })
+tx.sign(keypair)                  // in a browser: the wallet does this
+await server.submitTransaction(tx)
+```
+
+Requirements, all of which fail loudly rather than silently:
+
+- the destination needs a trustline for the received asset, or the payment has nowhere to land;
+- the sender needs the sent asset plus XLM for the fee and the trustline reserve;
+- `destMin` must be a **floor** — `applySlippage` rounds down, so a rounding error can never
+  promise more than the fill;
+- the default slippage is 1% (`slippageBps: 100`). A swap is not a quote to hold: the book moves
+  between the quote and the submit, which is exactly what `destMin` is for.
+
+### 19.3 Observed on testnet
+
+`npm run stellar:payer -- --buy 50` bought **51.4999873 USDC for 22.9959301 XLM** (~0.4466 XLM per
+USDC) from the testnet book, with a floor of 50.9849874. The account then held 51.4999873 USDC
+against a 1,000,000 trustline limit.
+
+### 19.4 For the frontend
+
+The browser needs no server call: path finding, building and submitting are all Horizon. The wallet
+supplies the signature, which is the same split the ramp orders already use (server builds the
+envelope, wallet signs). What the frontend does need is a Stellar wallet kit — `web/` is currently
+Next.js with wagmi/viem, which signs EVM transactions and cannot sign this.
+
+A `POST /swap/quote` route is not built. It would be a thin wrapper over `quoteSwap`, and its value
+is caching and rate limiting rather than logic.
