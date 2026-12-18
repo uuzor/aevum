@@ -123,8 +123,8 @@ by design. That residual case is handled by popup handoff (§4.5), never by rela
 Sign-In With Stellar (SEP-53 style signed message).
 
 ```
-POST /auth/nonce   { address }                    -> { nonce, expiresAt }
-POST /auth/verify  { address, nonce, signature }  -> { token, expiresAt }
+POST /auth/nonce   { address }                                     -> { nonce, expiresAt }
+POST /auth/verify  { address, nonce, signature, signer?, scheme? }  -> { token, expiresAt }
 ```
 
 - `POST /auth/nonce { address }` returns `{ nonce, domain, expiresAt }`. The client signs a
@@ -165,6 +165,29 @@ Signing the unhashed bytes instead produces a signature no wallet will ever matc
 A nonce is consumed only after the signature verifies, in a single `DELETE … RETURNING`. Burning it
 on a failed attempt would let anyone lock a user out by requesting a nonce for their address and
 then posting garbage.
+
+### Embedded wallets (`scheme: "cavos"`)
+
+Cavos derives a classic `G…` account from the user's identity and signs with a **control key** that
+is a signer on that account — not necessarily the account address itself. Two differences matter:
+
+- The signed payload is `"Cavos Signed Message:\n" + <byte length> + "\n" + message`, signed as
+  raw ed25519 bytes. It is not SEP-53, and the two prefixes are not interchangeable. The length is
+  a byte count: Cavos prefixes the UTF-8 bytes it is about to sign, so any non-ASCII character
+  would otherwise produce a different prefix.
+- The signature comes from the control key, so the proof names it:
+
+```
+POST /auth/verify { address, nonce, signature, scheme: "cavos", signer: "G…control" }
+```
+
+`scheme` defaults to `sep53`, which is unchanged for every classic wallet. For `cavos` the server
+verifies the signature against `signer`, then requires `signer` to carry weight on `address`
+(`/accounts/{address}/signers`), failing closed when Horizon cannot answer. Without that second
+check anyone could sign with their own key and claim an address they do not control.
+
+A `signer` presented without `scheme: "cavos"` is rejected: SEP-53 signs with the account key, so a
+different signer is a different claim rather than a variant of the same one.
 
 `POST /auth/refresh` accepts an expired token as long as its session is live. The session row is
 what grants access; the 15-minute token is only proof of possession. Rejecting expired tokens here
@@ -1006,7 +1029,8 @@ only knows the database.
 | File | Responsibility |
 | - | - |
 | `auth/message.ts` | The exact sign-in text, plus second-truncation so it survives `timestamptz` |
-| `auth/signature.ts` | SEP-53 verification via the SDK, ed25519-only address check |
+| `auth/signature.ts` | SEP-53 and Cavos-prefix verification, ed25519-only address check |
+| `stellar/signers.ts` | Is this key authorized on that account? Horizon lookup, fails closed |
 | `auth/jwt.ts` | HS256 sign and verify, with `allowExpired` for refresh and logout |
 | `auth/service.ts` | nonce to signature to session, refresh, logout, authenticate |
 | `auth/config.ts` | `AUTH_DOMAIN` and `JWT_SECRET` validation at boot |

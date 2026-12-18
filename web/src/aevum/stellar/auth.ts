@@ -12,8 +12,14 @@ import type { WalletAdapter } from './wallet'
 export async function signIn(wallet: WalletAdapter): Promise<Session> {
   const { address } = await wallet.connect()
   const challenge = await api.auth.nonce(address, 'sign-in')
-  const signature = await wallet.signMessage(challenge.message)
-  const grant = await api.auth.verify(address, challenge.nonce, signature)
+  const signed = await wallet.signMessage(challenge.message)
+  const grant = await api.auth.verify({
+    address,
+    nonce: challenge.nonce,
+    signature: signed.signature,
+    scheme: signed.scheme,
+    ...(signed.publicKey === address ? {} : { signer: signed.publicKey }),
+  })
   return sessionStore.set(grant)
 }
 

@@ -8,7 +8,8 @@ import { createTokenSigner } from './jwt.ts'
 import type { SessionClaims } from './jwt.ts'
 import { buildChallengeMessage, truncateToSecond } from './message.ts'
 import type { NoncePurpose } from './message.ts'
-import { isEd25519Address, verifySignedMessage } from './signature.ts'
+import { isEd25519Address, verifyCavosMessage, verifySignedMessage } from './signature.ts'
+import { isAuthorizedSigner } from '../stellar/signers.ts'
 
 export interface AuthServiceDeps {
   db: Database
@@ -38,16 +39,22 @@ export interface AuthenticatedSession {
   expiresAt: Date
 }
 
-export interface SignInInput {
-  address: string
-  nonce: string
-  signature: string
-}
+export type SignInInput = ControlProof
+
+/**
+ * How the signature was produced. SEP-53 is the default because it is what any
+ * classic wallet gives you; `cavos` is an embedded wallet signing with its own
+ * prefix and its control key.
+ */
+export type ProofScheme = 'sep53' | 'cavos'
 
 export interface ControlProof {
   address: string
   nonce: string
   signature: string
+  /** The key that signed, when it is not the account address itself. */
+  signer?: string
+  scheme?: ProofScheme
 }
 
 export interface AuthService {
@@ -80,6 +87,28 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
   }
 
   /**
+   * Checks a proof against the challenge text.
+   *
+   * A `cavos` proof is only half a proof on its own: the signature proves the
+   * signer holds a key, and `isAuthorizedSigner` proves that key acts for the
+   * claimed address. Without the second half, anyone could sign with their own
+   * key and claim an address they do not control.
+   */
+  async function verifyProof(input: ControlProof, message: string): Promise<boolean> {
+    if (input.scheme === 'cavos') {
+      const signer = input.signer ?? input.address
+      if (!isEd25519Address(signer)) return false
+      if (!verifyCavosMessage(signer, message, input.signature)) return false
+      return isAuthorizedSigner(input.address, signer)
+    }
+
+    // SEP-53 signs with the account key itself; a different signer is not a
+    // variant of that, it is a different claim.
+    if (input.signer !== undefined && input.signer !== input.address) return false
+    return verifySignedMessage(input.address, message, input.signature)
+  }
+
+  /**
    * One nonce, one purpose, one use. A nonce issued to sign in is refused here
    * when the caller presents it to link a wallet, so a signature the user gave
    * for one intent can never be spent on another.
@@ -93,7 +122,7 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
       throw new AuthError('NONCE_NOT_FOUND', 'unknown nonce')
     }
     if (!nonce.is_live) throw new AuthError('NONCE_EXPIRED', 'nonce has expired')
-    if (!verifySignedMessage(input.address, nonce.message, input.signature)) {
+    if (!(await verifyProof(input, nonce.message))) {
       throw new AuthError('INVALID_SIGNATURE', 'signature does not match the challenge')
     }
 

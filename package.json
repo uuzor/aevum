@@ -21,6 +21,7 @@
     "offramp:smoke": "node --env-file-if-exists=.env scripts/offramp_smoke.ts"
   },
   "dependencies": {
+    "@cavos/kit": "^0.7.1",
     "@fastify/cors": "^11.4.3",
     "@gaian-network/sdk": "^2.0.0",
     "@stellar/stellar-sdk": "^17.5.0",

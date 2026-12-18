@@ -135,6 +135,12 @@ The payer account is `npm run stellar:payer`: friendbot XLM, a Circle testnet US
 (issuer `GBBD47IF6LWK…`), and `-- --buy 50` to swap XLM for USDC on the testnet DEX when the faucet
 is slow. The secret stays in `secrets/stellar-payer.json`, which is gitignored.
 
+**Proven: sign-in for both wallet schemes.** A classic wallet signs SEP-53; a Cavos embedded wallet
+signs `"Cavos Signed Message:\n<len>\n" + message` with a control key that is a signer on the
+account. `/auth/verify` accepts `scheme: "cavos"` with that `signer`, verifies the signature against
+it, then confirms the key carries weight on the account. Tested live: both schemes issue a token,
+and a signature from a key that is not a signer of the claimed address is rejected.
+
 **Unproven end to end: the paid leg of an on-ramp.** The payout direction above proves the payment
 and settlement machinery, and the on-ramp shares both — same `placeOrder`, same USDC payment from
 payer to vendor. What has *not* been exercised is the on-ramp's own entry point: a QR quote turned
@@ -154,9 +160,10 @@ has to be told the bank BIN rather than discover it.
   migration and the three suites that need no vendor account run on every push; the live vendor
   suites run only where sandbox credentials are configured, and are skipped rather than failed
   otherwise.
-- Any frontend wiring. `web/` is the imported AevumPay UI: it builds, but it connects an EVM
-  wallet and talks to contracts, not to this API. See [`web/README.md`](web/README.md) for the
-  mapping between the two and what has to be replaced.
+- Screen-level frontend wiring. `web/` still renders the imported AevumPay UI, which connects an
+  EVM wallet and talks to contracts. A complete Stellar client layer exists beside it at
+  `web/src/aevum/` — 25 typed API routes, chain reads and writes, wallet adapters — and its sign-in
+  path is proven against this API (SEP-53 and Cavos, below). No screen imports it yet.
 
 **Constraints worth knowing before a demo:**
 

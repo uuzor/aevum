@@ -3,10 +3,15 @@
  *
  * Two capabilities are load-bearing and both are Stellar-specific:
  *
- * 1. `signMessage` must be **SEP-53**: the signature covers
- *    `sha256("Stellar Signed Message:\n" + message)`. The API verifies with
- *    `Keypair.verifyMessage`, so a wallet that signs raw bytes authenticates
- *    nobody. This is the first thing to check in any adapter.
+ * 1. `signMessage` proves control of an address to the API. There are two
+ *    schemes and they are not interchangeable, which is why the signature
+ *    carries the scheme it used:
+ *    - `sep53`: `sha256("Stellar Signed Message:\n" + message)`, signed by the
+ *      account key. What a classic wallet produces.
+ *    - `cavos`: `"Cavos Signed Message:\n<len>\n" + message`, signed by the
+ *      account's **control key**, which may not be the account address. The API
+ *      verifies against `publicKey` and then checks that key is a signer on the
+ *      account.
  * 2. `signTransaction` signs an envelope the server built, without the key ever
  *    leaving the wallet.
  *
@@ -19,13 +24,22 @@ export interface WalletConnection {
   address: string
 }
 
+export type ProofScheme = 'sep53' | 'cavos'
+
+export interface SignedMessage {
+  /** Base64 signature. */
+  signature: string
+  /** The key that produced it — the verifier needs it when it is not the account. */
+  publicKey: string
+  scheme: ProofScheme
+}
+
 export interface WalletAdapter {
   readonly id: string
   readonly name: string
   connect(): Promise<WalletConnection>
   disconnect(): Promise<void>
-  /** Base64 SEP-53 signature over `message`. */
-  signMessage(message: string): Promise<string>
+  signMessage(message: string): Promise<SignedMessage>
   /** Base64 signed envelope for an unsigned XDR. */
   signTransaction(xdr: string): Promise<string>
 }
@@ -42,7 +56,7 @@ export class WalletError extends Error {
   }
 }
 
-function toBase64(bytes: Uint8Array): string {
+export function toBase64(bytes: Uint8Array): string {
   let binary = ''
   for (const byte of bytes) binary += String.fromCharCode(byte)
   return btoa(binary)
@@ -76,10 +90,14 @@ export class KeypairWalletAdapter implements WalletAdapter {
     return Promise.resolve()
   }
 
-  signMessage(message: string): Promise<string> {
+  signMessage(message: string): Promise<SignedMessage> {
     if (!this.connected) throw new WalletError('UNAVAILABLE', 'wallet is not connected')
     // The SDK applies the SEP-53 prefix; doing it by hand here would break verification.
-    return Promise.resolve(toBase64(this.keypair.signMessage(message)))
+    return Promise.resolve({
+      signature: toBase64(this.keypair.signMessage(message)),
+      publicKey: this.keypair.publicKey(),
+      scheme: 'sep53',
+    })
   }
 
   signTransaction(xdr: string): Promise<string> {

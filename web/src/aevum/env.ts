@@ -12,11 +12,20 @@ export interface StellarAsset {
   issuer: string
 }
 
+export interface CavosEnv {
+  /** Public app id from the Cavos dashboard. `null` disables the adapter. */
+  appId: string | null
+  /** HKDF salt for the account key. Never change it once users have connected. */
+  appSalt: string
+  network: 'testnet' | 'mainnet'
+}
+
 export interface AppEnv {
   apiUrl: string
   horizonUrl: string
   networkPassphrase: string
   usdc: StellarAsset
+  cavos: CavosEnv
 }
 
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015'
@@ -57,4 +66,9 @@ export const env: AppEnv = {
   ),
   networkPassphrase: process.env.NEXT_PUBLIC_NETWORK_PASSPHRASE?.trim() || TESTNET_PASSPHRASE,
   usdc: validateAsset(process.env.NEXT_PUBLIC_USDC_CODE, process.env.NEXT_PUBLIC_USDC_ISSUER),
+  cavos: {
+    appId: process.env.NEXT_PUBLIC_CAVOS_APP_ID?.trim() || null,
+    appSalt: process.env.NEXT_PUBLIC_CAVOS_APP_SALT?.trim() || 'aevum-pay',
+    network: process.env.NEXT_PUBLIC_CAVOS_NETWORK?.trim() === 'mainnet' ? 'mainnet' : 'testnet',
+  },
 }

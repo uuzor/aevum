@@ -21,3 +21,18 @@ export function requiredString(
   }
   return value.trim()
 }
+
+/** An optional string field: absent and empty both mean "not provided". */
+export function optionalString(
+  body: Record<string, unknown>,
+  field: string,
+  maxLength: number,
+): string | undefined {
+  const value = body[field]
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'string') throw new ValidationError(field, `${field} must be a string`)
+  const trimmed = value.trim()
+  if (trimmed === '') return undefined
+  if (trimmed.length > maxLength) throw new ValidationError(field, `${field} is too long`)
+  return trimmed
+}

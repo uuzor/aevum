@@ -20,6 +20,16 @@ import type {
   WithdrawalView,
 } from './types'
 
+/** What `/auth/verify` needs: the challenge, the signature, and how it was made. */
+export interface SignInProof {
+  address: string
+  nonce: string
+  signature: string
+  /** Only for schemes that sign with a key other than the account. */
+  signer?: string
+  scheme?: 'sep53' | 'cavos'
+}
+
 export interface PayoutDetails {
   country: string
   accountNumber: string
@@ -47,8 +57,8 @@ export function createApi(client: ApiClient) {
       nonce: (address: string, purpose?: string): Promise<NonceChallenge> =>
         client.post<NonceChallenge>('/auth/nonce', { body: { address, purpose } }),
 
-      verify: (address: string, nonce: string, signature: string): Promise<SessionGrant> =>
-        client.post<SessionGrant>('/auth/verify', { body: { address, nonce, signature } }),
+      verify: (proof: SignInProof): Promise<SessionGrant> =>
+        client.post<SessionGrant>('/auth/verify', { body: proof }),
 
       refresh: (token: string): Promise<SessionGrant> =>
         client.post<SessionGrant>('/auth/refresh', { body: { token } }),

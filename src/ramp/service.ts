@@ -391,10 +391,7 @@ export function createRampService(deps: RampServiceDeps): RampService {
         )
       }
 
-      await deps.auth.proveControl(
-        { address: proof.address, nonce: proof.nonce, signature: proof.signature },
-        'link-wallet',
-      )
+      await deps.auth.proveControl(proof, 'link-wallet')
 
       const linkedTo = await callVendor(() => gaian.findUserByWallet(proof.address))
       if (linkedTo !== null && linkedTo !== row.gaian_user_id) {
