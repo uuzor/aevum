@@ -7,7 +7,7 @@
  * bytes rather than characters.
  */
 import { Asset, Memo, TransactionBuilder, type Account, type xdr } from '@stellar/stellar-sdk'
-import { env } from '../env'
+import { networkConfig } from '../network'
 import { toDecimalString } from '../money'
 import type { AssetRef } from './account'
 
@@ -33,7 +33,7 @@ export function fromAsset(asset: Asset): AssetRef | null {
 export function assemble(context: BuildContext, operations: xdr.Operation[]): string {
   const builder = new TransactionBuilder(context.account, {
     fee: (context.fee ?? 100n).toString(),
-    networkPassphrase: env.networkPassphrase,
+    networkPassphrase: networkConfig().networkPassphrase,
   })
   for (const operation of operations) builder.addOperation(operation)
 

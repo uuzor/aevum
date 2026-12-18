@@ -4,19 +4,25 @@
  * backend involvement, which is the point of a self-custodial client.
  */
 import { Horizon } from '@stellar/stellar-sdk'
-import { env } from '../env'
+import { currentNetwork, networkConfig } from '../network'
 
-let cached: Horizon.Server | null = null
+let cached: { network: string; server: Horizon.Server } | null = null
 
+/** Rebuilt when the network changes: one client never serves two chains. */
 export function server(): Horizon.Server {
-  if (cached === null) {
-    cached = new Horizon.Server(env.horizonUrl, {
-      // The SDK retries; Horizon answers 429 under load and a silent retry beats
-      // a spinner. Writes are never retried here — that is the caller's choice.
-      allowHttp: env.horizonUrl.startsWith('http://'),
-    })
+  const network = currentNetwork()
+  if (cached === null || cached.network !== network) {
+    const { horizonUrl } = networkConfig(network)
+    cached = {
+      network,
+      server: new Horizon.Server(horizonUrl, {
+        // The SDK retries; Horizon answers 429 under load and a silent retry beats
+        // a spinner. Writes are never retried here — that is the caller's choice.
+        allowHttp: horizonUrl.startsWith('http://'),
+      }),
+    }
   }
-  return cached
+  return cached.server
 }
 
 export function isNotFound(error: unknown): boolean {

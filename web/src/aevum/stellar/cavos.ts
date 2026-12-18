@@ -16,6 +16,7 @@
  */
 import type { CavosStellar } from '@cavos/kit'
 import { env } from '../env'
+import { currentNetwork } from '../network'
 import {
   toBase64,
   WalletError,
@@ -104,7 +105,7 @@ export function createCavosAdapter(identity: CavosIdentity): CavosWalletAdapter 
   return new CavosWalletAdapter({
     appId: env.cavos.appId,
     appSalt: env.cavos.appSalt,
-    network: env.cavos.network,
+    network: currentNetwork(),
     identity,
   })
 }

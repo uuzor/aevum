@@ -141,6 +141,12 @@ account. `/auth/verify` accepts `scheme: "cavos"` with that `signer`, verifies t
 it, then confirms the key carries weight on the account. Tested live: both schemes issue a token,
 and a signature from a key that is not a signer of the claimed address is rejected.
 
+**Network switching, client side.** The Stellar network is a runtime choice (`aevum/network.ts`),
+persisted in localStorage, and the whole read path follows it: Horizon client, passphrase, submit
+host, and every React Query key. The switch is wired but mainnet is disabled — the API cannot yet
+tell a mainnet row from a testnet one. Two guards are in place: a stored choice that is not enabled
+is ignored, and sign-in deduplication is keyed per network.
+
 **Proven: home signs in and opens a session.** `ConnectWalletButton` opens the Cavos modal from the
 home card and the header; no EVM connect affordance is left on home. `useCavosSession` then drives
 `/auth/nonce` → `/auth/verify` → a stored bearer token, exercised in a browser with a keypair

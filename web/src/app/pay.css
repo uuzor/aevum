@@ -327,6 +327,11 @@
   color: var(--pay-ink);
 }
 
+.pay-net-switch button:disabled {
+  color: var(--pay-faint);
+  cursor: not-allowed;
+}
+
 .pay-net-switch .dot {
   width: 6px;
   height: 6px;

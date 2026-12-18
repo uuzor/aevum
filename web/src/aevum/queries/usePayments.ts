@@ -16,9 +16,9 @@ import {
   type AssetRef,
 } from "../stellar/account";
 import { prepareContext, signAndSubmit, type SubmittedTransaction } from "../stellar/execute";
+import { currentNetwork, networkConfig } from "../network";
 import { buildPayment, buildTrustlineChange } from "../stellar/payments";
 import { toAsset } from "../stellar/build";
-import { env } from "../env";
 import { buildSwapTransaction, quoteSwap, type SwapQuote } from "../stellar/swap";
 import { server } from "../stellar/horizon";
 import type { WalletAdapter } from "../stellar/wallet";
@@ -95,7 +95,7 @@ export function useSwapQuote(input: {
   enabled?: boolean;
 }) {
   return useQuery<SwapQuote>({
-    queryKey: ["chain", "swap-quote", input.send, input.receive, input.sendAmount, input.slippageBps ?? 100],
+    queryKey: ["chain", currentNetwork(), "swap-quote", input.send, input.receive, input.sendAmount, input.slippageBps ?? 100],
     queryFn: () =>
       quoteSwap(server(), {
         send: toAsset(input.send),
@@ -121,7 +121,7 @@ export function useExecuteSwap(signer: Signer) {
         account: context.account as unknown as Horizon.AccountResponse,
         destination: address,
         quote,
-        networkPassphrase: env.networkPassphrase,
+        networkPassphrase: networkConfig().networkPassphrase,
         ...(context.fee === undefined ? {} : { fee: context.fee.toString() }),
       });
       return signAndSubmit({ xdr, wallet });

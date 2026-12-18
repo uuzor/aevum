@@ -27,6 +27,15 @@ pnpm refuses to relink it.
   switched on per environment in the Cavos dashboard first. With them off, requesting them fails
   sign-in with `403 social_recovery_disabled` from `/api/recovery/social/sessions`, before a wallet
   exists. Do not copy those flags from the docs example without enabling them in the dashboard.
+- The Stellar network is chosen at runtime and lives in `web/src/aevum/network.ts` only: no other
+  module may read `env.horizonUrl`, `env.networkPassphrase` or `env.cavos.network`. Use
+  `networkConfig()` in code and `useStellarNetwork()` in components. The choice persists in
+  localStorage (`aevum.stellar-network`) and a stored value that is not `enabled` is ignored.
+- Every chain cache key carries the network (`queryKeys.*` do it internally). One Stellar address
+  exists on both chains, so a key without the network lets a testnet balance answer a mainnet query.
+- Mainnet is `enabled: false`: reads would work, but the API has no network column, so its rows
+  cannot be told apart from testnet's. Enable it only after the backend is network-scoped, and bind
+  the network into the auth challenge at the same time — the signed message names no chain today.
 - The Cavos app id is `e1f5ce79-be89-4fe9-ae54-c29bdaf2bcc2` (dashboard name "Aevumdrops"), set in
   `web/.env.local` as `NEXT_PUBLIC_CAVOS_APP_ID`. `CavosProvider` is mounted in
   `web/src/app/providers.tsx`; `useCavosAdapter()` turns the provider's wallet into a `WalletAdapter`.

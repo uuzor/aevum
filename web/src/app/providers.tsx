@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 import { WagmiProvider } from "wagmi";
 import { CavosProvider } from "@cavos/kit/react";
 import { env } from "@/aevum/env";
+import { useStellarNetwork } from "@/aevum/network";
 import { WalletProvider } from "@/aevum/wallet/provider";
 import { NetworkProvider, useNetwork } from "@/lib/network";
 import { wagmiConfig } from "@/lib/wagmi";
@@ -24,7 +25,22 @@ function RainbowKit({ children }: { children: ReactNode }) {
 }
 
 export function Providers({ children }: { children: ReactNode }) {
-  const [queryClient] = useState(() => new QueryClient());
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            // Below the 15s balance poll, so polling stays the thing that
+            // refreshes data and a remount does not stampede Horizon.
+            staleTime: 10_000,
+            // Both networks stay cached this long: switching back is instant.
+            gcTime: 5 * 60_000,
+            refetchOnWindowFocus: false,
+          },
+        },
+      }),
+  );
+  const network = useStellarNetwork();
   return (
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={queryClient}>
@@ -37,10 +53,12 @@ export function Providers({ children }: { children: ReactNode }) {
             `403 social_recovery_disabled` before a wallet exists. Turn them on in
             the dashboard before adding the flags back. */}
         <CavosProvider
+          // Remounts on switch: the wallet holds the network it signs for.
+          key={network}
           config={{
             appId: env.cavos.appId ?? undefined,
             chains: ["stellar"],
-            network: env.cavos.network,
+            network,
             appSalt: env.cavos.appSalt,
           }}
           modal={{ appName: "Aevum Pay", theme: "dark" }}

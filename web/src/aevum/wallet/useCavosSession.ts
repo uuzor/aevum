@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { sessionStore, type Session } from "../session";
+import { useStellarNetwork } from "../network";
 import { signIn } from "../stellar/auth";
 import type { WalletAdapter } from "../stellar/wallet";
 
@@ -31,6 +32,7 @@ export function useCavosSession(adapter: WalletAdapter | null): CavosSessionStat
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const network = useStellarNetwork();
 
   useEffect(() => {
     if (adapter === null) {
@@ -55,11 +57,14 @@ export function useCavosSession(adapter: WalletAdapter | null): CavosSessionStat
 
         setStatus("signing-in");
 
-        let pending = inFlight.get(address);
+        // Keyed by network too: the same address signs on both chains, and a
+        // session earned on one says nothing about the other.
+        const key = `${network}:${address}`;
+        let pending = inFlight.get(key);
         if (pending === undefined) {
           pending = signIn(adapter);
-          inFlight.set(address, pending);
-          void pending.catch(() => inFlight.delete(address));
+          inFlight.set(key, pending);
+          void pending.catch(() => inFlight.delete(key));
         }
 
         const granted = await pending;
@@ -77,7 +82,7 @@ export function useCavosSession(adapter: WalletAdapter | null): CavosSessionStat
     return () => {
       cancelled = true;
     };
-  }, [adapter, attempt]);
+  }, [adapter, attempt, network]);
 
   const retry = useCallback(() => {
     inFlight.clear();

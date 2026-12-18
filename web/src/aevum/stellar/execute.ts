@@ -7,7 +7,7 @@
  * caller never has to remember either.
  */
 import type { Account, xdr } from '@stellar/stellar-sdk'
-import { env } from '../env'
+import { networkConfig } from '../network'
 import { assemble, type BuildContext } from './build'
 import { getFeeStats } from './fees'
 import { server } from './horizon'
@@ -36,7 +36,7 @@ export async function signAndSubmit(input: {
   horizonUrl?: string
 }): Promise<SubmittedTransaction> {
   const signed = await input.wallet.signTransaction(input.xdr)
-  const base = (input.horizonUrl ?? env.horizonUrl).replace(/\/+$/, '')
+  const base = (input.horizonUrl ?? networkConfig().horizonUrl).replace(/\/+$/, '')
 
   const response = await fetch(`${base}/transactions`, {
     method: 'POST',
