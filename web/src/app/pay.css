@@ -288,21 +288,54 @@
   margin-left: auto;
 }
 
-/* The network pill is also the switch, so it has to read as pressable without
-   turning into a second accent button. */
-.pay-net.is-switch {
-  font-family: inherit;
+/* Stellar network choice: a two-option segmented control, quieter than the
+   accent sign-in button beside it. */
+.pay-net-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--pay-line);
+  background: var(--pay-surface-2);
+}
+
+.pay-net-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--pay-sub);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.pay-net.is-switch:hover {
-  border-color: var(--pay-faint);
+.pay-net-switch button:hover {
   color: var(--pay-ink);
 }
 
-.pay-net.is-switch:focus-visible {
-  outline: 2px solid var(--pay-accent);
-  outline-offset: 2px;
+.pay-net-switch button[aria-checked="true"] {
+  background: var(--pay-surface-3);
+  color: var(--pay-ink);
+}
+
+.pay-net-switch .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pay-faint);
+}
+
+.pay-net-switch button[aria-checked="true"] .dot {
+  background: var(--pay-up);
 }
 
 .pay-net {
