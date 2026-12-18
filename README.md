@@ -122,24 +122,23 @@ destination, amount and memo field by field, because that is the transaction tha
 
 Honest list, so nothing here is mistaken for finished work.
 
-**Unproven end to end: the paid leg of an on-ramp.** Everything up to `awaiting_deposit` is verified
-live — the quote, the order, the unsigned XDR, verification of a hash, status polling. What is *not*
-proven is what happens after the user actually pays: `payment_received → completed`. The sandbox
-payer account holds no USDC, so no deposit has ever been broadcast. Those transitions are handled
-against the vendor's documented status values and have never observed a real one. Proving it needs a
-funded testnet account with a USDC trustline and one real payment; until then, treat the settlement
-path as unverified.
+**Proven end to end: the paid leg of an off-ramp.** On 2026-12-18 a payout was funded with real
+testnet USDC and the whole chain was observed: quote, order, the envelope paying
+`23.8660669 USDC` from the payer to the vendor, the payer signing and Horizon accepting it in ledger
+`6311001`, the vendor verifying the hash (`verified and dispatched`), and the order walking
+`processing → completed` in six seconds. Transaction
+`4a84f34107ffe5e7c7fc2c8fe7473569af13f03c41028244a3d22a157c4b1fd7` on testnet; the balances
+reconcile to the stroop on both sides. `npm run paid:leg` reproduces it, spending real testnet USDC
+each run, which is why it is not in CI.
 
-The payer account for that proof exists and is funded: `npm run stellar:payer` creates it once,
-takes XLM from friendbot, adds a Circle testnet USDC trustline (issuer `GBBD47IF6LWK…`), and
-`-- --buy 50` swaps XLM for USDC on the testnet DEX — the faucet did not deliver, and the swap is
-the documented path in `Backend.md` §19. It holds 51.4999873 USDC and its secret stays in
-`secrets/stellar-payer.json`, which is gitignored. No payment has been broadcast yet, so the gap
-above still stands.
+The payer account is `npm run stellar:payer`: friendbot XLM, a Circle testnet USDC trustline
+(issuer `GBBD47IF6LWK…`), and `-- --buy 50` to swap XLM for USDC on the testnet DEX when the faucet
+is slow. The secret stays in `secrets/stellar-payer.json`, which is gitignored.
 
-**Unproven end to end: the paid leg of an off-ramp.** Same gap as the on-ramp and for the same
-reason: quote, order and the signable XDR are verified live, but no USDC has ever been sent, so
-`payment_received → completed` on a payout has never been observed either.
+**Unproven end to end: the paid leg of an on-ramp.** The payout direction above proves the payment
+and settlement machinery, and the on-ramp shares both — same `placeOrder`, same USDC payment from
+payer to vendor. What has *not* been exercised is the on-ramp's own entry point: a QR quote turned
+into a paid order. Treat that direction's settlement as inherited rather than demonstrated.
 
 **Unavailable in sandbox: the bank list.** `GET /ramp/banks` is implemented and its failure is
 mapped, but Gaian's sandbox answers `502` for it. Until production credentials are in play, a client

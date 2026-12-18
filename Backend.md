@@ -840,6 +840,7 @@ npm run profiles:smoke        # username rules, uniqueness, avatar urls
 npm run ramp:smoke            # KYC gate, quote, order, verify; live Gaian sandbox
 npm run offramp:smoke         # payout quote, order, XDR, refusals; live Gaian sandbox
 npm run stellar:payer         # create/fund the payer account, add a USDC trustline
+npm run paid:leg              # pay one order for real and watch it complete (manual, spends USDC)
 npm run wallets:smoke         # provision, withdraw, replay; live Fystack testnet
 npm run smoke:integrations    # live Fystack + Gaian checks
 npm run db:smoke              # live schema + constraint checks
@@ -1195,14 +1196,16 @@ Settlement still cannot come from a Fystack wallet: Gaian returns an unsigned XD
 Fystack cannot sign an XDR or attach a memo. The payer is the address linked at user creation,
 which is the caller's own wallet, so the constraint holds by construction rather than by a check.
 
-Verification: `npm run ramp:smoke` is 28 checks. The order half asserts that the payer account is
+Verification: `npm run ramp:smoke` is 34 checks. The order half asserts that the payer account is
 activated first (friendbot, then a Horizon read), that a quote prices the VietQR in VND and settles
 in USDC, that the vendor's amount floor arrives as `400 VENDOR_REFUSED` rather than a 500, that an
 order needs a key, that another caller cannot spend the quote or read the order, that the returned
 envelope pays from the caller to the deposit address for the right amount and memo, that replay
 returns the same order and a changed payload conflicts, and that a bogus hash verifies as false.
-The order is never paid — the sandbox payer holds no USDC — so `payment_received → completed` is
-still unproven end to end.
+`ramp:smoke` never pays an order, so it stops at `awaiting_deposit`. The payment itself is proven
+separately and deliberately, once, by `npm run paid:leg` — see 18.4 — because it spends real testnet
+USDC. What remains unproven on this direction is its own entry point: a QR quote turned into a paid
+order. The settlement path underneath is the one 18.4 exercises.
 
 ### 18.2 Linking a wallet
 
@@ -1276,8 +1279,31 @@ exactly the quoted amount, idempotent replay, single-use quotes, cross-caller is
 direction on read, the feed showing the payout with its bank, paging two payouts one at a time
 without repeating either, and a bogus hash verifying as `false`.
 
-Not verified: the paid leg. No payout has been funded, so `payment_received → completed` on an
-off-ramp order has never been observed — the same gap as 18.1, for the same reason.
+### 18.4 The paid leg, observed
+
+`npm run paid:leg` funds a payout and drives it to completion against the real vendor and the real
+network. The run on 2026-12-18:
+
+| step | observed |
+| --- | --- |
+| quote | 1500.00 PHP at 63.5840 → 23.8660669 USDC |
+| order | status `1 awaiting_deposit`, memo `0356ff5502c7` |
+| envelope | payment of exactly 23.8660669 USDC, payer → vendor |
+| submission | ledger 6311001, successful, fee 100 stroops |
+| vendor verify | `verified: true`, `verified and dispatched` |
+| status | `4 processing` then `10 completed`, terminal |
+
+Balances reconcile independently: the payer fell by 23.8660669 and the vendor rose by the same
+amount, read from Horizon rather than from our own rows. The order row carries the hash we
+submitted, and `GET /ramp/orders` shows it completed.
+
+The numeric status is the vendor's own (`1`, `4`, `10`); `statusLabel` is what a client should
+render. Two facts this pinned that guessing had left open: the vendor accepts a hash through
+`verify` and then reports `processing` before `completed`, and the transition takes seconds rather
+than blocks, so a client polling every five seconds sees both states.
+
+This costs real testnet USDC per run, so it is manual and outside CI. The on-ramp direction still
+has not been exercised — see 18.1 — but it shares this payment and settlement path.
 
 ---
 
