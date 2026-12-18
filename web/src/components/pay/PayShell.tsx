@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { networkConfig, useStellarNetwork } from "@/aevum/network";
-import { ConnectWalletButton } from "./ConnectWalletButton";
+import { AccountMenu } from "./AccountMenu";
 import { StellarNetworkSwitch } from "./StellarNetworkSwitch";
 import { usePay } from "@/lib/pay/store";
 import { ActivityIcon, HomeIcon, KeyIcon, SavingsIcon, SettingsIcon } from "./icons";
@@ -68,7 +68,7 @@ export function PayShell({ children }: { children: ReactNode }) {
             </Link>
             <div className="pay-top-end">
               <StellarNetworkSwitch />
-              <ConnectWalletButton small label="Sign in" />
+              <AccountMenu />
             </div>
           </header>
 

@@ -29,9 +29,19 @@ import {
  */
 export type CavosOAuthProvider = "google" | "apple" | "github" | "telegram";
 
+/** What Cavos knows about the signed-in person: no profile of our own. */
+export interface CavosUser {
+  userId: string;
+  email?: string;
+  /** Display name from the OAuth id_token; unset for email sign-in. */
+  name?: string;
+  provider?: string;
+}
+
 export interface CavosAdapterState {
   adapter: WalletAdapter | null;
   address: string | null;
+  user: CavosUser | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (provider?: CavosOAuthProvider) => void;
@@ -40,7 +50,7 @@ export interface CavosAdapterState {
 }
 
 export function useCavosAdapter(): CavosAdapterState {
-  const { wallet, isAuthenticated, isLoading, login, openModal, logout } = useCavos();
+  const { wallet, user, isAuthenticated, isLoading, login, openModal, logout } = useCavos();
 
   const stellar = wallet !== null && wallet !== undefined && wallet.chain === "stellar" ? wallet : null;
 
@@ -68,6 +78,7 @@ export function useCavosAdapter(): CavosAdapterState {
   return {
     adapter,
     address: stellar?.address ?? null,
+    user: user ?? null,
     isAuthenticated,
     isLoading,
     login: (provider: CavosOAuthProvider = "google") => login(provider),

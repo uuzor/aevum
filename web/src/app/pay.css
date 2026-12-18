@@ -430,6 +430,138 @@
   width: 100%;
 }
 
+.pay-account {
+  position: relative;
+}
+
+.pay-account .chev {
+  display: inline-flex;
+  transition: transform var(--t-press);
+}
+
+.pay-account[data-open="true"] .chev {
+  transform: rotate(180deg);
+}
+
+/* The account menu is the one popover in the app: it holds identity, the XLM
+   that can actually move, and the way out. */
+.pay-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 60;
+  width: 300px;
+  padding: 14px;
+  border-radius: var(--pay-r-chip);
+  border: 1px solid var(--pay-line);
+  background: var(--pay-surface);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  animation: pay-menu-in 120ms ease-out;
+}
+
+@keyframes pay-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.pay-menu-id {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pay-menu-avatar {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--pay-surface-3);
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.pay-menu-name {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.pay-menu-sub {
+  font-size: 12px;
+  color: var(--pay-sub);
+  overflow-wrap: anywhere;
+}
+
+.pay-menu-bal {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 11px 12px;
+  border-radius: var(--pay-r-input);
+  background: var(--pay-surface-2);
+  border: 1px solid var(--pay-line);
+}
+
+.pay-menu-bal .k {
+  font-size: 12px;
+  color: var(--pay-sub);
+}
+
+.pay-menu-bal .v {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pay-menu-addr {
+  margin-top: 10px;
+  padding: 11px 12px;
+  border-radius: var(--pay-r-input);
+  background: var(--pay-surface-2);
+  border: 1px solid var(--pay-line);
+}
+
+.pay-menu-addr .pay-addr {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.pay-menu-addr .pay-link {
+  margin-top: 8px;
+}
+
+.pay-menu-signout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 40px;
+  margin-top: 12px;
+  border-radius: 999px;
+  border: 1px solid var(--pay-line);
+  background: transparent;
+  color: var(--pay-down);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--t-press);
+}
+
+.pay-menu-signout:hover {
+  background: var(--pay-surface-2);
+}
+
 .pay-connect-btn.is-address {
   background: var(--pay-surface-2);
   border-color: var(--pay-line);
@@ -686,63 +818,6 @@
 
 .pay-pill-wrap.open .pay-pill svg {
   transform: rotate(180deg);
-}
-
-.pay-menu {
-  position: absolute;
-  right: 0;
-  top: 48px;
-  width: 240px;
-  padding: 6px;
-  border-radius: var(--pay-r-pill);
-  background: var(--pay-surface-2);
-  border: 1px solid var(--pay-line);
-  box-shadow: 0 26px 60px -22px rgb(0 0 0 / 0.85);
-  opacity: 0;
-  transform: translateY(-6px) scale(0.98);
-  transform-origin: top right;
-  pointer-events: none;
-  transition: opacity 0.18s, transform 0.25s var(--ease-out);
-}
-
-.pay-pill-wrap.open .pay-menu {
-  opacity: 1;
-  transform: none;
-  pointer-events: auto;
-}
-
-.pay-menu button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  height: 48px;
-  padding: 0 12px;
-  border-radius: 15px;
-  text-align: left;
-  transition: background var(--t-press);
-}
-
-.pay-menu button:hover,
-.pay-menu button[aria-checked="true"] {
-  background: var(--pay-surface-3);
-}
-
-.pay-menu .m-name {
-  font-size: 14.5px;
-  font-weight: 600;
-}
-
-.pay-menu .m-bal {
-  margin-left: auto;
-  font-size: 13px;
-  color: var(--pay-sub);
-  font-variant-numeric: tabular-nums;
-}
-
-.pay-menu .m-check {
-  color: var(--pay-accent);
-  display: flex;
 }
 
 .pay-chip {

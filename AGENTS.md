@@ -74,6 +74,9 @@ pnpm refuses to relink it.
 - The balance card has two faces and the icon button in its header flips them: the balance, and the
   net flow charted from the same payments the activity feed lists. Do not drop the flip — it is the
   only place net flow is shown.
+- The header's account control is `AccountMenu`: a sign-in button while signed out, and once signed in
+  a menu with the Cavos identity (name, then email), the XLM that is actually spendable (balance minus
+  the reserve), the address with a copy button, and sign out. It is the only sign-out in the app.
 - `/receive` shows the connected account's own address: a QR of the raw `G…` string, the address, and a
   copy button. The QR is `qrcode.react` and encodes the address alone — no `web+stellar:` URI — because
   every Stellar wallet scans a bare address. The page also states the two things that make a receive
