@@ -43,7 +43,7 @@ export function TokenLogo({ asset }: { asset: AssetRef | null }) {
   return (
     <span
       className="pay-av token"
-      style={{ "--h": hueOf(asset?.code ?? "?") } as React.CSSProperties}
+      style={{ "--h": hueOf(asset?.issuer ?? asset?.code ?? "?") } as React.CSSProperties}
       aria-hidden="true"
     >
       {(asset?.code ?? "?").slice(0, 1)}

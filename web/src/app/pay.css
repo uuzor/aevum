@@ -1063,6 +1063,59 @@
   color: var(--pay-warn);
 }
 
+.pay-head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.pay-ib.sm {
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+
+.pay-add {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.pay-addlist {
+  max-height: 46vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.pay-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* `.pay button` resets border and background at higher specificity, so this
+   has to be written as `.pay-chips button` to keep its outline. */
+.pay-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  border: 1px solid var(--pay-line);
+  color: var(--pay-sub);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: color var(--t-press), border-color var(--t-press);
+}
+
+.pay-chips button[aria-pressed="true"] {
+  color: var(--pay-ink);
+  border-color: var(--pay-ink);
+}
+
 .pay-points {
   display: flex;
   flex-direction: column;

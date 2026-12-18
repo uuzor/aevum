@@ -1,4 +1,5 @@
 import type { AssetRef } from './account'
+import type { StellarNetwork } from '../network'
 
 /**
  * An asset code is not an identity. Anyone can issue an asset called USDC or
@@ -20,6 +21,7 @@ interface VerifiedAsset {
   issuer: string
   name: string
   domain: string
+  network: StellarNetwork
   kind: Exclude<AssetKind, 'native' | 'other'>
 }
 
@@ -30,6 +32,7 @@ export const VERIFIED_ASSETS: readonly VerifiedAsset[] = [
     issuer: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
     name: 'USD Coin',
     domain: 'circle.com',
+    network: 'mainnet',
     kind: 'stablecoin',
   },
   {
@@ -37,6 +40,7 @@ export const VERIFIED_ASSETS: readonly VerifiedAsset[] = [
     issuer: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
     name: 'Euro Coin',
     domain: 'circle.com',
+    network: 'mainnet',
     kind: 'stablecoin',
   },
   // Testnet USDC is still issued under Centre, which is what its toml says.
@@ -45,6 +49,7 @@ export const VERIFIED_ASSETS: readonly VerifiedAsset[] = [
     issuer: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
     name: 'USD Coin',
     domain: 'centre.io',
+    network: 'testnet',
     kind: 'stablecoin',
   },
   {
@@ -52,6 +57,7 @@ export const VERIFIED_ASSETS: readonly VerifiedAsset[] = [
     issuer: 'GBHNGLLIE3KWGKCHIKMHJ5HVZHYIK7WTBE4QF5PLAKL4CJGSEU7HZIW5',
     name: 'Franklin OnChain U.S. Government Money Fund',
     domain: 'www.franklintempleton.com',
+    network: 'mainnet',
     kind: 'fund',
   },
   {
@@ -59,6 +65,7 @@ export const VERIFIED_ASSETS: readonly VerifiedAsset[] = [
     issuer: 'GAJMPX5NBOG6TQFPQGRABJEEB2YE7RFRLUKJDZAZGAD5GFX4J7TADAZ6',
     name: 'Ondo US Dollar Yield',
     domain: 'ondo.finance',
+    network: 'mainnet',
     kind: 'fund',
   },
 ]
@@ -69,6 +76,11 @@ export interface AssetIdentity {
   /** The domain that vouches for the issuer, or null when nothing does. */
   domain: string | null
   verified: boolean
+}
+
+/** What can be offered on a network without the user pasting anything. */
+export function verifiedOn(network: StellarNetwork): readonly VerifiedAsset[] {
+  return VERIFIED_ASSETS.filter((entry) => entry.network === network)
 }
 
 export function identify(asset: AssetRef | null): AssetIdentity {
