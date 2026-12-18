@@ -288,12 +288,28 @@ export function BalanceCard() {
           </button>
         ) : (
           <>
+            <button
+              type="button"
+              className="pay-btn dark"
+              disabled
+              aria-label="Buy — not available yet, the Gaian on-ramp is not wired up"
+            >
+              Buy
+            </button>
+            <button
+              type="button"
+              className="pay-btn dark"
+              disabled
+              aria-label="Sell — not available yet, the Gaian off-ramp is not wired up"
+            >
+              Sell
+            </button>
             <Link href="/send" className="pay-btn blue">
               Send
             </Link>
-            <button type="button" className="pay-btn dark" onClick={() => setMoving(true)}>
-              Move
-            </button>
+            <Link href="/add" className="pay-btn dark">
+              Receive
+            </Link>
           </>
         )}
       </div>
