@@ -17,6 +17,7 @@ import {
   upsertRampUser,
 } from '../db/repositories/ramp.ts'
 import { listWalletsForOwner } from '../db/repositories/wallets.ts'
+import type { RampOrderPageRow } from '../db/repositories/ramp.ts'
 import type { RampOrderRow, RampPayout, RampUserRow } from '../db/types.ts'
 import { trimTrailingZeros } from '../db/values.ts'
 import { AppError, ValidationError } from '../http/errors.ts'
@@ -131,6 +132,7 @@ export interface RampWalletLinkView {
 
 const DEFAULT_PAGE_SIZE = 20
 const MAX_PAGE_SIZE = 100
+const CURSOR_AT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export interface RampServiceDeps {
@@ -218,8 +220,8 @@ export function createRampService(deps: RampServiceDeps): RampService {
     }
   }
 
-  function encodeCursor(row: RampOrderRow): string {
-    return Buffer.from(`${row.created_at.toISOString()}|${row.id}`).toString('base64url')
+  function encodeCursor(row: RampOrderPageRow): string {
+    return Buffer.from(`${row.cursor_at}|${row.id}`).toString('base64url')
   }
 
   /**
@@ -227,15 +229,17 @@ export function createRampService(deps: RampServiceDeps): RampService {
    * apart, so a malformed one is a client bug and is refused rather than
    * silently treated as "start from the beginning".
    */
-  function decodeCursor(cursor: string): { createdAt: Date; id: string } {
+  function decodeCursor(cursor: string): { cursorAt: string; id: string } {
     const raw = Buffer.from(cursor, 'base64url').toString('utf8')
     const separator = raw.lastIndexOf('|')
-    const createdAt = new Date(raw.slice(0, Math.max(separator, 0)))
+    const cursorAt = raw.slice(0, Math.max(separator, 0))
     const id = separator === -1 ? '' : raw.slice(separator + 1)
-    if (Number.isNaN(createdAt.getTime()) || !UUID_PATTERN.test(id)) {
+    // The timestamp is passed back as text: parsing it into a Date here would
+    // reintroduce the millisecond truncation this cursor exists to avoid.
+    if (!CURSOR_AT_PATTERN.test(cursorAt) || !UUID_PATTERN.test(id)) {
       throw new ValidationError('cursor', 'cursor is not one this API issued')
     }
-    return { createdAt, id }
+    return { cursorAt, id }
   }
 
   function toPayoutView(row: RampOrderRow): RampPayout | null {

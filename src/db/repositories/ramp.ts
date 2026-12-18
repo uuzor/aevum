@@ -147,8 +147,16 @@ export interface ListRampOrdersInput {
   limit: number
   direction?: RampDirection
   /** Exclusive upper bound on `(created_at, id)`: the last row of the previous page. */
-  before?: { createdAt: Date; id: string }
+  before?: { cursorAt: string; id: string }
 }
+
+/**
+ * `cursor_at` is the row's timestamp as text at full precision. A JS Date holds
+ * milliseconds and the column holds microseconds, so encoding a Date as the
+ * cursor silently drops digits: rows sharing a millisecond then fall on the
+ * wrong side of the bound and one page skips what the next should show.
+ */
+export type RampOrderPageRow = RampOrderRow & { cursor_at: string }
 
 /**
  * Keyset pagination, not OFFSET. Orders are written continuously, and a row
@@ -158,9 +166,11 @@ export interface ListRampOrdersInput {
 export async function listRampOrdersForOwner(
   db: Queryable,
   input: ListRampOrdersInput,
-): Promise<RampOrderRow[]> {
-  return db.query<RampOrderRow>(
-    `SELECT * FROM ramp_orders
+): Promise<RampOrderPageRow[]> {
+  return db.query<RampOrderPageRow>(
+    `SELECT *,
+            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at
+       FROM ramp_orders
       WHERE owner_address = $1
         AND ($2::text IS NULL OR direction = $2)
         AND ($3::timestamptz IS NULL OR (created_at, id) < ($3::timestamptz, $4::uuid))
@@ -169,7 +179,7 @@ export async function listRampOrdersForOwner(
     [
       input.ownerAddress,
       input.direction ?? null,
-      input.before?.createdAt ?? null,
+      input.before?.cursorAt ?? null,
       input.before?.id ?? null,
       input.limit,
     ],

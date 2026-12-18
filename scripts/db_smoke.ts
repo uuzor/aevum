@@ -335,21 +335,58 @@ try {
       requestHash: hashRequest({ quoteId: `quote-other-${runId}` }),
     })
 
-    const firstPage = await listRampOrdersForOwner(db, { ownerAddress: address, limit: 2 })
-    assert(firstPage.length === 2, `first page had ${firstPage.length} rows`)
-    const oldest = firstPage[firstPage.length - 1]!
-    const secondPage = await listRampOrdersForOwner(db, {
-      ownerAddress: address,
-      limit: 10,
-      before: { createdAt: oldest.created_at, id: oldest.id },
-    })
+    // Force the three onto one timestamp carrying microseconds, which is the
+    // case that broke: a cursor rounded to milliseconds puts the bound below
+    // rows that share the millisecond, and the next page skips them. Ordering
+    // then rests entirely on the id tie-break, so paging must still be exact.
+    await db.query(
+      `UPDATE ramp_orders SET created_at = '2026-01-01 00:00:00.123456+00' WHERE id = ANY($1::uuid[])`,
+      [made],
+    )
 
-    const seen = [...firstPage, ...secondPage].map((row) => row.id)
-    assert(new Set(seen).size === seen.length, 'a row appeared on both pages')
-    assert(made.every((id) => seen.includes(id)), 'an order was skipped by paging')
+    const walked: Awaited<ReturnType<typeof listRampOrdersForOwner>> = []
+    let cursor: { cursorAt: string; id: string } | undefined
+    for (let page = 0; page < 10; page += 1) {
+      const rows = await listRampOrdersForOwner(db, {
+        ownerAddress: address,
+        limit: 1,
+        ...(cursor === undefined ? {} : { before: cursor }),
+      })
+      if (rows.length === 0) break
+      walked.push(...rows)
+      const last = rows[rows.length - 1]!
+      cursor = { cursorAt: last.cursor_at, id: last.id }
+    }
+
+    const sample = walked.find((row) => made.includes(row.id))!
+    assert(
+      sample.cursor_at === '2026-01-01T00:00:00.123456Z',
+      `cursor carried ${sample.cursor_at}`,
+    )
+    // The hazard, asserted rather than described: a Date holds milliseconds, so
+    // encoding one would have handed back a bound below the row it came from.
+    assert(
+      sample.created_at.toISOString() === '2026-01-01T00:00:00.123Z',
+      `a Date carries ${sample.created_at.toISOString()}`,
+    )
+
+    const seen = walked.map((row) => row.id)
+    assert(new Set(seen).size === seen.length, 'a row appeared on two pages')
+    for (const id of made) {
+      const hits = seen.filter((candidate) => candidate === id).length
+      assert(hits === 1, `an order appeared ${hits} times across the pages, expected once`)
+    }
     assert(
       seen.every((id) => id !== `order-other-${runId}`),
-      'another owner\'s order leaked into the feed',
+      "another owner's order leaked into the feed",
+    )
+    assert(
+      walked.every(
+        (row, index) =>
+          index === 0 ||
+          row.created_at.getTime() <= walked[index - 1]!.created_at.getTime(),
+      ),
+      'the feed is not newest first',
     )
 
     const payouts = await listRampOrdersForOwner(db, {
@@ -359,15 +396,6 @@ try {
     })
     assert(payouts.every((row) => row.direction === 'off'), 'direction filter let an on-ramp through')
     assert(payouts.some((row) => row.id === made[2]), 'the payout order is missing from its own filter')
-
-    const created = seen.map((id) => {
-      const row = [...firstPage, ...secondPage].find((candidate) => candidate.id === id)!
-      return row.created_at.getTime()
-    })
-    assert(
-      created.every((value, index) => index === 0 || created[index - 1]! >= value),
-      'the feed is not newest first',
-    )
 
     return { paged: seen.length, payouts: payouts.length }
   })
