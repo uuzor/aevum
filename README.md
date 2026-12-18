@@ -141,6 +141,10 @@ account. `/auth/verify` accepts `scheme: "cavos"` with that `signer`, verifies t
 it, then confirms the key carries weight on the account. Tested live: both schemes issue a token,
 and a signature from a key that is not a signer of the claimed address is rejected.
 
+**Proven: the Cavos sign-in modal.** With the app id configured, `openModal()` opens the hosted modal
+and the email step renders, so the id and the registered origin are accepted. Completing a login
+needs a real mailbox and is not something this repo can assert.
+
 **Unproven end to end: the paid leg of an on-ramp.** The payout direction above proves the payment
 and settlement machinery, and the on-ramp shares both — same `placeOrder`, same USDC payment from
 payer to vendor. What has *not* been exercised is the on-ramp's own entry point: a QR quote turned

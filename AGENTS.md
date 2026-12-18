@@ -17,6 +17,10 @@ pnpm refuses to relink it.
   is the machine form. An XDR amount must never be the grouped string.
 - `process.env.NEXT_PUBLIC_*` must be written literally. `process.env[name]` is not inlined by
   Next and silently falls back to the default in the browser.
+- The Cavos app id is `e1f5ce79-be89-4fe9-ae54-c29bdaf2bcc2` (dashboard name "Aevumdrops"), set in
+  `web/.env.local` as `NEXT_PUBLIC_CAVOS_APP_ID`. `CavosProvider` is mounted in
+  `web/src/app/providers.tsx`; `useCavosAdapter()` turns the provider's wallet into a `WalletAdapter`.
+  Email sign-in is `openModal()`, not `login()` — `login()` only takes OAuth providers.
 - `/auth/verify` accepts two schemes. Classic wallets: **SEP-53**
   (`sha256("Stellar Signed Message:\n" + msg)`), signed by the account key. Cavos: `scheme: "cavos"`,
   payload `"Cavos Signed Message:\n<byte len>\n" + msg`, signed by a **control key** that must carry
