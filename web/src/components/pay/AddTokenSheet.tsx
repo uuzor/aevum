@@ -2,10 +2,10 @@
 
 import { useMemo, useState } from "react";
 
+import { useStellarNetwork } from "@/aevum/network";
 import { useAssetSearch } from "@/aevum/queries/useChain";
-import { identify, verifiedOn } from "@/aevum/stellar/catalog";
 import type { AssetRef } from "@/aevum/stellar/account";
-import { networkConfig, useStellarNetwork } from "@/aevum/network";
+import { identify, VERIFIED_ASSETS } from "@/aevum/stellar/catalog";
 import { useWatchlist, type WatchEntry } from "@/aevum/watchlist";
 
 import { CheckIcon, PlusIcon } from "./icons";
@@ -13,15 +13,30 @@ import { Sheet } from "./Sheet";
 import { TokenLogo } from "./TokenLogo";
 
 const issuerShort = (issuer: string) => `${issuer.slice(0, 5)}…${issuer.slice(-4)}`;
+const keyOf = (asset: AssetRef) => `${asset.code}:${asset.issuer}`;
 
 /** `CODE:ISSUER` or `CODE ISSUER`, for a token no one else holds yet. */
 const PAIR = /^([A-Z0-9]{1,12})[\s:]+(G[A-Z2-7]{55})$/;
 
-export function AddTokenSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+const KIND_ORDER = { stablecoin: 0, fund: 1, token: 2 } as const;
+/** The dollar first, then the euro, then the rest of each group by code. */
+const CODE_RANK: Record<string, number> = { USDC: 0, EURC: 1 };
+
+export function AddTokenSheet({
+  open,
+  onClose,
+  held,
+}: {
+  open: boolean;
+  onClose: () => void;
+  held: readonly AssetRef[];
+}) {
   const [term, setTerm] = useState("");
   const network = useStellarNetwork();
   const search = useAssetSearch(term);
   const { add, remove, has } = useWatchlist();
+
+  const heldKeys = useMemo(() => new Set(held.map(keyOf)), [held]);
 
   const manual = useMemo(() => {
     const match = PAIR.exec(term.trim().toUpperCase());
@@ -36,57 +51,87 @@ export function AddTokenSheet({ open, onClose }: { open: boolean; onClose: () =>
     });
   }, [search.data]);
 
-  const suggestions = verifiedOn(network).filter((entry) => entry.code !== networkConfig(network).usdc.code);
+  // Hardcoded, so nobody has to hunt for an issuer address to add a dollar or a
+  // euro. Everything else is one search away. Tokens verified on the other
+  // network stay in the list, greyed out, so the catalog is the same everywhere.
+  const catalog = useMemo(
+    () =>
+      [...VERIFIED_ASSETS].sort(
+        (left, right) =>
+          Number(right.network === network) - Number(left.network === network) ||
+          KIND_ORDER[left.kind] - KIND_ORDER[right.kind] ||
+          (CODE_RANK[left.code] ?? 9) - (CODE_RANK[right.code] ?? 9) ||
+          left.code.localeCompare(right.code),
+      ),
+    [network],
+  );
 
   const toggle = (entry: WatchEntry) => (has(entry) ? remove(entry) : add(entry));
+  const searching = term.trim() !== "";
 
   return (
-    <Sheet
-      open={open}
-      onClose={onClose}
-      title="Add a token"
-      sub="Search by asset code, or paste CODE:ISSUER to be exact."
-    >
+    <Sheet open={open} onClose={onClose} title="Add a token" sub="Pick a token, or search any asset code.">
       <div className="pay-add">
         <input
           className="pay-input"
           value={term}
           onChange={(event) => setTerm(event.target.value)}
-          placeholder="EURC"
+          placeholder="Search a code, e.g. EURC"
           aria-label="Asset code"
           autoCapitalize="characters"
           autoCorrect="off"
           spellCheck={false}
         />
 
-        {suggestions.length > 0 && term.trim() === "" ? (
-          <div className="pay-chips">
-            {suggestions.map((entry) => {
-              const asset: AssetRef = { code: entry.code, issuer: entry.issuer };
-              const added = has(asset);
-              return (
-                <button
-                  key={entry.issuer + entry.code}
-                  type="button"
-                  className="pay-chip"
-                  aria-pressed={added}
-                  onClick={() => toggle(asset)}
-                >
-                  {added ? <CheckIcon size={13} /> : <PlusIcon size={13} />}
-                  {entry.code}
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-
         <div className="pay-addlist">
-          {manual !== null ? (
+          {!searching ? (
+            <>
+              <div className="pay-addsection">Verified tokens</div>
+              {catalog.map((entry) => {
+                const asset: AssetRef = { code: entry.code, issuer: entry.issuer };
+                const isHeld = heldKeys.has(keyOf(asset));
+                const added = has(asset);
+                const reachable = entry.network === network;
+                return (
+                  <div className={`pay-row${reachable ? "" : " muted"}`} key={keyOf(asset)}>
+                    <TokenLogo asset={asset} />
+                    <div className="pay-row-main">
+                      <div className="pay-row-title" title={entry.name}>
+                        {entry.name}
+                      </div>
+                      <div className="pay-row-note">
+                        {entry.code} · {reachable ? entry.domain : `${entry.network} only`}
+                        {reachable && entry.proof === "known" ? " · testnet issuer" : ""}
+                      </div>
+                    </div>
+                    {!reachable ? (
+                      <span className="pay-tag">{entry.network}</span>
+                    ) : isHeld ? (
+                      <span className="pay-tag">Held</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="pay-ib"
+                        aria-label={added ? `Remove ${entry.code}` : `Add ${entry.code}`}
+                        aria-pressed={added}
+                        onClick={() => toggle(asset)}
+                      >
+                        {added ? <CheckIcon size={15} /> : <PlusIcon size={15} />}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+
+            </>
+          ) : null}
+
+          {searching && manual !== null ? (
             <div className="pay-row">
               <TokenLogo asset={manual} />
               <div className="pay-row-main">
                 <div className="pay-row-title">{identify(manual).name}</div>
-                <div className="pay-row-note">Not on this list yet · {issuerShort(manual.issuer)}</div>
+                <div className="pay-row-note">Not in the catalog · {issuerShort(manual.issuer)}</div>
               </div>
               <button type="button" className="pay-ib" aria-label={`Add ${manual.code}`} onClick={() => toggle(manual)}>
                 {has(manual) ? <CheckIcon size={15} /> : <PlusIcon size={15} />}
@@ -94,7 +139,7 @@ export function AddTokenSheet({ open, onClose }: { open: boolean; onClose: () =>
             </div>
           ) : null}
 
-          {search.isPending && term.trim() !== "" ? <p className="pay-sub">Searching Horizon…</p> : null}
+          {search.isPending && searching ? <p className="pay-sub">Searching Horizon…</p> : null}
 
           {search.isError ? (
             <p className="pay-sub" role="alert">
@@ -102,45 +147,45 @@ export function AddTokenSheet({ open, onClose }: { open: boolean; onClose: () =>
             </p>
           ) : null}
 
-          {hits.map((hit) => {
-            // Horizon hands back more than the pin needs; store only the pair.
-            const entry: WatchEntry = { code: hit.code, issuer: hit.issuer };
-            const identity = identify(entry);
-            const added = has(entry);
-            return (
-              <div className="pay-row" key={`${hit.code}:${hit.issuer}`}>
-                <TokenLogo asset={hit} />
-                <div className="pay-row-main">
-                  <div className="pay-row-title">{identity.name}</div>
-                  <div className={`pay-row-note${identity.verified ? "" : " warn"}`}>
-                    {identity.verified ? identity.domain : `Unverified · ${issuerShort(hit.issuer)}`} ·{" "}
-                    {hit.accounts} {hit.accounts === 1 ? "holder" : "holders"}
+          {searching
+            ? hits.map((hit) => {
+                // Horizon hands back more than the pin needs; store only the pair.
+                const entry: WatchEntry = { code: hit.code, issuer: hit.issuer };
+                const identity = identify(entry);
+                const added = has(entry);
+                const isHeld = heldKeys.has(keyOf(entry));
+                return (
+                  <div className="pay-row" key={keyOf(entry)}>
+                    <TokenLogo asset={entry} />
+                    <div className="pay-row-main">
+                      <div className="pay-row-title">{identity.name}</div>
+                      <div className={`pay-row-note${identity.verified ? "" : " warn"}`}>
+                        {identity.verified ? identity.domain : `Unverified · ${issuerShort(hit.issuer)}`} ·{" "}
+                        {hit.accounts} {hit.accounts === 1 ? "holder" : "holders"}
+                      </div>
+                    </div>
+                    {isHeld ? (
+                      <span className="pay-tag">Held</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="pay-ib"
+                        aria-label={added ? `Remove ${hit.code}` : `Add ${hit.code}`}
+                        aria-pressed={added}
+                        onClick={() => toggle(entry)}
+                      >
+                        {added ? <CheckIcon size={15} /> : <PlusIcon size={15} />}
+                      </button>
+                    )}
                   </div>
-                </div>
-                <button
-                  type="button"
-                  className="pay-ib"
-                  aria-label={added ? `Remove ${hit.code}` : `Add ${hit.code}`}
-                  aria-pressed={added}
-                  onClick={() => toggle(entry)}
-                >
-                  {added ? <CheckIcon size={15} /> : <PlusIcon size={15} />}
-                </button>
-              </div>
-            );
-          })}
+                );
+              })
+            : null}
 
-          {!search.isPending && !search.isError && term.trim() !== "" && hits.length === 0 && manual === null ? (
+          {!search.isPending && !search.isError && searching && hits.length === 0 && manual === null ? (
             <p className="pay-sub">
               No issuer on {network} uses that code. Paste <code>CODE:ISSUER</code> to pin one that has no
               holders yet.
-            </p>
-          ) : null}
-
-          {term.trim() === "" ? (
-            <p className="pay-sub">
-              Type a code to see every issuer using it. Anyone can issue a code, so check the issuer before
-              you trust a row.
             </p>
           ) : null}
         </div>

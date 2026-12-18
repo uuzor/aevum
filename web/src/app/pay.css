@@ -1089,6 +1089,29 @@
   overscroll-behavior: contain;
 }
 
+.pay-row.muted {
+  opacity: 0.5;
+}
+
+.pay-addsection {
+  padding: 2px 0 8px;
+  color: var(--pay-faint);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pay-tag {
+  flex: none;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--pay-surface-3);
+  color: var(--pay-sub);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .pay-chips {
   display: flex;
   flex-wrap: wrap;

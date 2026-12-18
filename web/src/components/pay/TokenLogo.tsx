@@ -16,34 +16,37 @@ function StellarMark() {
   );
 }
 
-function hueOf(code: string): number {
+function hueOf(seed: string): number {
   let sum = 0;
-  for (const char of code) sum += char.charCodeAt(0);
+  for (const char of seed) sum += char.charCodeAt(0);
   return sum % 360;
 }
 
-/** Verified marks are the real ones; anything else gets its initial, not a borrowed logo. */
-export function TokenLogo({ asset }: { asset: AssetRef | null }) {
+/**
+ * The issuer's own mark when the catalog has one, the Stellar mark for XLM, and
+ * a letter otherwise — never a logo borrowed from the asset a code imitates.
+ */
+export function TokenLogo({ asset, size = 42 }: { asset: AssetRef | null; size?: number }) {
   const identity = identify(asset);
   if (identity.kind === "native") {
     return (
-      <span className="pay-av token xlm" aria-hidden="true">
+      <span className="pay-av token xlm" style={{ width: size, height: size }} aria-hidden="true">
         <StellarMark />
       </span>
     );
   }
-  if (identity.domain === "circle.com" || identity.domain === "centre.io") {
+  if (identity.logo !== null) {
     return (
-      <span className="pay-av token bare" aria-hidden="true">
-        {/* eslint-disable-next-line @next/next/no-img-element -- a static 1.7 kB local SVG */}
-        <img src="/tokens/usdc.svg" alt="" width={42} height={42} />
+      <span className="pay-av token bare" style={{ width: size, height: size }} aria-hidden="true">
+        {/* eslint-disable-next-line @next/next/no-img-element -- local files, 2–23 kB */}
+        <img src={identity.logo} alt="" width={size} height={size} />
       </span>
     );
   }
   return (
     <span
       className="pay-av token"
-      style={{ "--h": hueOf(asset?.issuer ?? asset?.code ?? "?") } as React.CSSProperties}
+      style={{ "--h": hueOf(asset?.issuer ?? asset?.code ?? "?"), width: size, height: size } as React.CSSProperties}
       aria-hidden="true"
     >
       {(asset?.code ?? "?").slice(0, 1)}

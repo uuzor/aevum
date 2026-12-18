@@ -90,22 +90,33 @@ pnpm refuses to relink it.
 - Prices come from `useTokenPrice` (`web/src/aevum/queries/usePrices.ts`), which quotes ten units of
   the asset for USDC through Stellar path finding — the DEX rate, not an oracle. USDC is the unit, so
   it is 1 by definition; an asset with no path says "no quote" and is not an error (`retry: false`).
-- The `+` in the list header opens `AddTokenSheet`: search a code, Horizon returns every issuer using
-  it, and each row shows the issuer's short address and a hue derived from the issuer so two rows of
-  "EURC" are not the same row. `CODE:ISSUER` pasted in the box bypasses the search for a token that
-  has no holders yet. Pins are stored by `web/src/aevum/watchlist.ts` under `aevum.watchlist.v1` as
-  `{ code, issuer }` pairs — localStorage, no server, no session. A pinned row carries `Pinned ·` and
-  an `—` balance because the chain, not this list, decides what you hold; it never renders a number.
+- The `+` in the list header opens `AddTokenSheet`. It opens on a hardcoded catalog, not on a search
+  box: `VERIFIED_ASSETS` is the list of tokens worth adding, each with its logo, name and voucher
+  domain, so nobody has to find an issuer address by hand. Rows verified on the other network stay in
+  the list greyed out with a `mainnet` tag instead of hiding, so the catalog looks the same
+  everywhere. Search a code and Horizon returns every issuer using it — each row showing the issuer's
+  short address and a hue derived from the issuer, because on testnet all twenty-five "AQUA" issuers
+  are impostors and a row that looks like its neighbour is a trap. `CODE:ISSUER` pasted in the box
+  pins a token nobody holds yet.
+- Pins live in `web/src/aevum/watchlist.ts` under `aevum.watchlist.v1` as `{ code, issuer }` pairs —
+  localStorage, no server, no session. A pinned row carries `Pinned ·` and an `—` balance because the
+  chain, not this list, decides what you hold; it never renders a number. A row for a token already
+  held shows `Held` rather than an add button.
 - Styling trap worth remembering: `.pay button` resets border and background at 0,1,1, so any button
   rule inside the app has to be written at least as `.pay-x button` (`.pay-filters button`,
   `.pay-chips button`). A bare `.pay-chip` class silently loses its outline.
 - **A code is not an identity.** `web/src/aevum/stellar/catalog.ts` matches on `code + issuer` against
   issuers verified by `home_domain` and `stellar.toml`, and everything else renders as "Unverified"
-  in amber. This is not decoration: mainnet holds fifty issuers of "EURC" (`circle-assets.com`,
-  `goldmansachs.ripplebank.si`, `blackrock.com.se`) and roughly as many of "USDC". The catalog is a
-  snapshot read on 2026-12-16 and covers XLM (native), Circle USDC/EURC, Franklin BENJI and Ondo
-  USDY. A runtime toml check is the obvious next step; do not add an entry that was not verified
-  from the issuer's own domain.
+  in amber. This is not decoration. The catalog holds six mainnet tokens — USDC and EURC (Circle),
+  AUDD (`audd.digital`), GYEN (`stablecoin.z.com`), USDY (`ondo.finance`), BENJI
+  (`franklintempleton.com`) — plus AQUA (`aqua.network`) and testnet USDC.
+- `proof: 'toml'` means the issuer's account publishes a `home_domain` whose `[[CURRENCIES]]` block
+  names both the code and the issuer address; `proof: 'known'` means the domain merely names the
+  account, which is only true of testnet USDC (`centre.io` lists Circle's mainnet account, not
+  `GBBD47IF…`). Sorting by trustlines is not a substitute: the EURC issuer with the most accounts
+  (12,819, `mykobo.co`, org "MYKOBO") is not Circle's, and Circle's own toml names `GDHU6WRG…`. When
+  `circle-assets.com`, `goldmansachs.ripplebank.si` and `blackrock.com.se` all ship working tomls, the
+  only check that means anything is reading the issuer's block and comparing the address.
 - There is no tokenized equity on Stellar, verified or liquid. Every stock ticker that exists
   (TSLA, AAPL, NVDA, MSFT, AMZN, SPY, QQQ, COIN, MSTR) is an impostor issuer: `nasdaqstellar.org`
   serves a certificate for another host, `blackrock.com.se` does not resolve, `xstocks.xai.trading`

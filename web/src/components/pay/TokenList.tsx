@@ -109,6 +109,7 @@ export function TokenList() {
   if (!account.data.exists) return null;
 
   const dollar: AssetRef = { code: net.usdc.code, issuer: net.usdc.issuer };
+  const heldAssets = account.data.balances.map((entry) => entry.asset).filter((asset): asset is AssetRef => asset !== null);
   const held = new Set(account.data.balances.map((entry) => keyOf(entry.asset)));
   const rows: Row[] = [
     ...account.data.balances.map((entry) => ({ asset: entry.asset, held: entry.balance, pinned: false })),
@@ -175,7 +176,7 @@ export function TokenList() {
         </div>
       )}
 
-      <AddTokenSheet open={adding} onClose={() => setAdding(false)} />
+      <AddTokenSheet open={adding} onClose={() => setAdding(false)} held={heldAssets} />
     </section>
   );
 }
