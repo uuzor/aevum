@@ -77,11 +77,17 @@ pnpm refuses to relink it.
 - The header's account control is `AccountMenu`: a sign-in button while signed out, and once signed in
   a menu with the Cavos identity (name, then email), the XLM that is actually spendable (balance minus
   the reserve), the address with a copy button, and sign out. It is the only sign-out in the app.
-- `/receive` shows the connected account's own address: a QR of the raw `G…` string, the address, and a
-  copy button. The QR is `qrcode.react` and encodes the address alone — no `web+stellar:` URI — because
-  every Stellar wallet scans a bare address. The page also states the two things that make a receive
-  fail: an account that is not on the ledger yet (no reserve), and a missing trustline, which it offers
-  to add. Receiving is not in the sidebar; it is reached from the balance card.
+- `/receive` is token first, then address. Step one lists what the address can receive: XLM, the
+  network's USDC even when the trustline is missing, and every other line the account already holds.
+  Picking a token is what gates the QR: a token the account has no trustline for shows an "add trustline"
+  card instead, and the QR only appears once that line is on the ledger, so nobody sends a token into a
+  wallet that cannot hold it. The trustline write is `useAddTrustline` → `buildTrustlineChange` →
+  `signAndSubmit`, the same path the send screen uses; its success invalidates the account query, which
+  is what flips the gate open. The QR is `qrcode.react` and encodes the raw `G…` address alone — no
+  `web+stellar:` URI and no asset — because every Stellar wallet scans a bare address; the selected token
+  is carried by the copy around the code, not by the code. The page also names the other receive failure:
+  an account that is not on the ledger yet (no reserve). Receiving is not in the sidebar; it is reached
+  from the balance card.
 - Cavos has no name service. `@cavos/kit` exposes no username, handle or address book, and the only
   "name" in the docs is Telegram's `name`/`preferred_username` OIDC claim — an identity hint, never
   something that resolves to an address. An `@name` therefore needs our own registry (`profiles`) or
