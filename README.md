@@ -263,5 +263,7 @@ web/               Next.js app, and the Stellar client layer in web/src/aevum/
   and what the sponsors actually offer.
 - [Contracts.md](Contracts.md) — the batch-pay contract: what it charges, and why a classic
   multi-operation transaction is the better tool for a user paying several addresses.
+- [VAULT.md](VAULT.md) — the three vault tiers: what each holds, what it pays, and the
+  $8,672 that caps the aggressive one.
 - [YIELD.md](YIELD.md) — the yield router: the rate model, the risk labels, and the measured fact
   that every Stellar USDC lending venue pays approximately nothing today.
