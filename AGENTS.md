@@ -267,6 +267,20 @@ pnpm refuses to relink it.
 - The Rust toolchain is not part of the Node install. If `cargo` is missing, the contract cannot be
   built or tested, and that is a toolchain gap, not a code failure.
 
+## Yield (read-only engine)
+- `web/src/aevum/yield/` is rate model + venue adapters + risk labels + router; `YIELD.md` is the
+  measured reference and `npm run yield:smoke` re-measures it.
+- `config.util` on a Blend-family reserve is a **target** utilisation, not the current one. Current
+  utilisation is `dSupply·dRate / (bSupply·bRate)`. Suppliers earn `borrowRate × utilisation ×
+  (1 − bstop_rate)`; read it the naive way and an empty pool looks like it pays 0.7%.
+- Live state as of 2026-12-16: Blend Fixed 0.0009% APY on $11.5M supplied / $21k borrowed, Blend
+  Etherfuse 0.045% on $5.5k, Precept 0.0000% on $51k. DeFindex vaults are deployed but never
+  initialised (`Error(WasmVm, MissingValue)`), the testnet Blend pool has a config and no reserves,
+  the Curve USD3 id in circulation fails its strkey checksum, and Spectra has no Stellar deployment.
+  Do not quote a venue that has not answered.
+- Execution (`submit`/`supply`) is deliberately unwritten: there is no venue with liquidity to test
+  it against, and a signing path that has never run is worse than none.
+
 ## Verification habits
 `npx tsc --noEmit` in `web/` and at the root; `npm run auth:smoke`, `npm run wallets:smoke`,
 `npm run ramp:smoke`, `npm run send:smoke`, `npm run swap:smoke`, `npm run aqua:smoke` and
