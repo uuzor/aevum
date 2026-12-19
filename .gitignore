@@ -26,3 +26,6 @@ next-env.d.ts
 .DS_Store
 *.log
 .agent_tmp/
+
+# Vercel CLI project link
+.vercel
