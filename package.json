@@ -25,7 +25,11 @@
     "collector:deploy": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/aqua_collector.ts deploy",
     "collector:status": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/aqua_collector.ts status",
     "collector:claim": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/aqua_collector.ts claim",
-    "aqua:smoke": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=web/.env.local scripts/aqua_route_smoke.ts"
+    "aqua:smoke": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=web/.env.local scripts/aqua_route_smoke.ts",
+    "contracts:build": "cd contracts && STELLAR_CLI_VERSION=30.0.0 cargo build --target wasm32v1-none --release -p batch-pay -p shield-pool",
+    "contracts:test": "cd contracts && cargo test",
+    "contracts:deploy": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/contracts.ts deploy",
+    "contracts:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/contracts.ts smoke"
   },
   "dependencies": {
     "@aquariusdefi/sdk": "^0.8.3",

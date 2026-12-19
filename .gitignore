@@ -17,6 +17,10 @@ node_modules/
 dist/
 build/
 
+# Rust / Soroban
+contracts/target/
+test_snapshots/
+
 # Frontend (Next.js) build output and generated files
 web/.next/
 next-env.d.ts
