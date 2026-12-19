@@ -24,18 +24,42 @@ approximately zero everywhere.
 That is not a bug in the reading — it is what the chain says, and it is the single most important
 fact about this feature. A router built on these numbers would move nothing, correctly.
 
-## What is not there, and why it matters
+## The venue matrix, opened one by one
 
-The venue list is short because the others did not survive being opened:
+Every entry was probed on chain on 2026-12-16. "Quotable" means the engine can produce a supply rate
+from it today.
 
-| Name | Status |
-| - | - |
-| **DeFindex** | Factory and strategy contracts exist on both networks; every read (`get_assets`, `total_supply`, `fetch_total_managed_funds`) returns `Error(WasmVm, MissingValue)` — deployed, never initialised. |
-| **Spectra** | No Stellar deployment found. It is an EVM yield-tokenisation protocol; it is not in the verified venue set and there is no contract to call. |
-| **Curve** | The USD3 pool id in circulation (`CCCIPCJDDIGV7HAVUNAWHOLD3LGJ7N6OLS5RMQGXJFT2QBDNHMF2DKNI`) fails strkey validation, so it cannot be addressed at all. Needs a correct id before it can be quoted. |
-| **AXIS** | No confirmed contract id. Cannot be tested, so it is not claimed. |
-| **Templar / Precept** | Works — the XLM/USDC market answers `get_reserve` and `get_config`. It is a Blend fork with `bstop_rate: 0`. |
-| **Blend testnet** | The pool contract answers `get_config` and nothing else: it has no reserves. Testnet has no live lending venue. |
+| Protocol | Role | Contract | State | Quotable |
+| - | - | - | - | - |
+| **Blend** | pooled lending | pools `CAJJZSGM…` (Fixed), `CDMAVJPF…` (Etherfuse) | live, answers `get_reserve` + `get_config` | **yes** |
+| **Templar Precept** | isolated lending | `CDOU4OEO…` (XLM/USDC) | live, Blend fork, `bstop_rate: 0` | **yes** |
+| **Curve** | StableSwap AMM | `CCCIPCJD…` (USD3: USDC/USDT0/PYUSD) | live — `name`, `fee` (1 bp), `get_virtual_price` 1.000666 | no — LP fees need volume |
+| **Zenex** | perpetuals | market `CCFAGINF…`, vault `CBUVUGE7…` | live — vault `total_supply` answers | no — perp LP, not a stablecoin rate |
+| **DeFindex** | yield vaults | factory `CDKFHFJI…`, strategies `CDB2WMKQ…` etc. | deployed, never initialised — every read returns `Error(WasmVm, MissingValue)` | no |
+| **Soroswap** | swaps + aggregation | factory `CA4HEQTL…`, router `CAG5LRYQ…`, aggregator `CARVQXFP…` (mainnet); `CDP3HMUH…`, `CCJUD55…`, `CAFVGNF7…` (testnet) | ids verified from `api.soroswap.finance/api/{network}/{name}` | n/a — swaps, not yield |
+| **Aquarius** | AMM | router `CBQDHNBF…` | from research, not re-probed today | n/a — LP fees need volume |
+| **AXIS** | order book | — | docs are JS-rendered and `api.axis.markets` answers only 404s; no id confirmed | no |
+| **XOXNO** | lending + aggregator | — | Cloudflare 403 on every path tried; no id confirmed | no |
+| **Spectra** | yield tokenisation | — | not on Stellar; it is an EVM protocol | no |
+| **Blend testnet** | — | `CCEBVDYM…` | answers `get_config`, has no reserves | no |
+
+**A correction.** An earlier revision of this file, and the commit that introduced it, claimed the
+Curve USD3 id failed its strkey checksum. That was wrong — a transcription error on my side. The id
+is valid, the pool is live, and it answers. The lesson is the same one this file keeps making: probe
+before writing it down, and probe with the exact string, not a remembered one.
+
+### Why the LP venues are not quotable yet
+
+Curve and Aquarius pay **fees on volume**, not interest on debt. The chain exposes the fee rate
+(1 bp on USD3) and the cumulative accrual (`get_virtual_price`), but not the volume, so a single read
+cannot produce an APR. Two options, both honest:
+
+- Read `get_virtual_price` on a schedule and derive the realised rate from its growth, exactly as
+  `bRate` growth gives a realised lending rate. Needs a time series, so it needs somewhere to keep
+  one.
+- Take volume from the venue's API and compute `volume × fee / TVL`.
+
+Until one of those exists, these venues stay out of the router rather than being quoted at zero.
 
 ## The model
 

@@ -276,8 +276,9 @@ pnpm refuses to relink it.
 - Live state as of 2026-12-16: Blend Fixed 0.0009% APY on $11.5M supplied / $21k borrowed, Blend
   Etherfuse 0.045% on $5.5k, Precept 0.0000% on $51k. DeFindex vaults are deployed but never
   initialised (`Error(WasmVm, MissingValue)`), the testnet Blend pool has a config and no reserves,
-  the Curve USD3 id in circulation fails its strkey checksum, and Spectra has no Stellar deployment.
-  Do not quote a venue that has not answered.
+  Curve's USD3 pool (`CCCIPCJD…`) is live but pays fees on volume, which the chain does not expose as an APR, and Spectra has no Stellar deployment.
+  Do not quote a venue that has not answered, and re-probe an id before writing it down: I once
+  recorded Curve's pool as checksum-invalid when the fault was my own transcription.
 - Execution (`submit`/`supply`) is deliberately unwritten: there is no venue with liquidity to test
   it against, and a signing path that has never run is worse than none.
 
