@@ -78,15 +78,6 @@ DEX would pay.
 in `web/src/aevum/`. The `agents`, `market`, `request`, `checkout` and `setup` screens are still the
 earlier EVM prototype and do not talk to this API.
 
-**Private payment, proven on chain.** Two Soroban contracts on testnet, and Groth16 proofs generated
-by the caller and verified by the contract. `npm run contracts:smoke` pays three recipients in one
-transaction with the fee taken from the same total, then deposits two notes in one call, proves
-membership of the pool's Merkle tree without revealing which leaves are its own, and settles both in
-one transaction — the deposit and the settlement share no address. Notes are only minted in
-denominations (0.1, 1, 10 USDC), so an amount is not a fingerprint, and a settlement moves the pool's
-balance once for several payouts. [Contracts.md](Contracts.md) is the honest version: what the pool
-hides, what it does not, and why the current trusted setup is a development one.
-
 ## Run it locally
 
 ```bash
@@ -258,8 +249,7 @@ src/integrations/  vendor clients (Gaian, Fystack) with their own error mapping
 src/db/            pool, migrations, repositories, idempotency
 src/http/          Fastify app, routes, validation, rate limits, error mapping
 scripts/           migration runner, the smoke suites, the collector and contract deploys
-contracts/         Soroban contracts: batch-pay, shield-pool (Rust workspace)
-circuits/          the Groth16 withdrawal circuit, its build, and the live prover
+contracts/         the batch-pay Soroban contract (Rust)
 web/               Next.js app, and the Stellar client layer in web/src/aevum/
 ```
 
@@ -271,5 +261,5 @@ web/               Next.js app, and the Stellar client layer in web/src/aevum/
 - [Bridging.md](Bridging.md) — whether any bridge exposes an integrator fee. None does.
 - [Aggregator.md](Aggregator.md), [Resource.md](Resource.md) — what can be aggregated on Stellar today,
   and what the sponsors actually offer.
-- [Contracts.md](Contracts.md) — batch pay and the shielded pool: the circuit, the note model, what
-  stays private, and the limits of a development ceremony.
+- [Contracts.md](Contracts.md) — the batch-pay contract: what it charges, and why a classic
+  multi-operation transaction is the better tool for a user paying several addresses.
