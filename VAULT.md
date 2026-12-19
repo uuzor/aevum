@@ -170,9 +170,61 @@ policy that names a malicious venue still cannot move money without a `rebalance
 every invariant above. When the vault needs upgrading it gets a new deployment and a migration, not
 a key that can rewrite the rules.
 
+### The adapter, live on testnet
+
+`contracts/blend-adapter` answers the five venue questions by talking to a real Blend v2 pool. One
+adapter covers every Blend pool and every fork of one — YieldBlox, Precept, the Etherfuse pool — so
+the venue list can grow without the vault changing.
+
+`npm run vault:smoke` proves the whole path against Blend's testnet pool with no mocks anywhere:
+
+```
+venue, before any money
+  b_rate        3409100942468
+  supplied      53106632.3507693 XLM
+  borrowed      36843979.0889510 XLM
+  utilisation   97.88%
+  supply apr    253.7187%
+  capacity      1922424.1983932 XLM (50% of free liquidity)
+
+deposit       100.0000000 XLM → 100.0000000 shares
+rebalance     60.0000000 XLM → blend-adapter
+
+what the chain says
+  vault NAV         99.9999997 XLM
+  price per share   0.999999997
+  in the venue      59.9999997 XLM
+  adapter bTokens   175998350
+  adapter values it 59.9999997 XLM
+
+withdraw      100.0000721 XLM out, vault NAV now 0, venue holds 0
+```
+
+Three things that run says that a mock could not:
+
+- **The 0.0000003 XLM lost on the way in is Blend's bToken rounding**, and the vault's NAV follows
+  it rather than assuming the amount requested. That is why the adapter reads its position back from
+  the pool after every request instead of trusting the number it asked for.
+- **The round trip returned slightly more than it put in** (100.0000721 vs 100.0) because `b_rate`
+  rose between the deposit and the withdrawal. Real interest, real accrual, no simulation.
+- **The 253% APR is not a yield claim.** Testnet's pool is 97.88% utilised because nobody is
+  supplying it, so the curve sits at its top segment. It is a useful stress case and a useless
+  forecast.
+
+### Three Blend details that cost a debugging cycle each
+
+- `Positions` is a **struct of three maps** (`liabilities`, `collateral`, `supply`), not one map of
+  reserve index to balance. Decoding it as a map silently yields nothing, and every position reads
+  as zero.
+- `bstop_rate` is **7-decimal scaled** (2,000,000 = 20%), not basis points. Mixing the two produces
+  a negative APY.
+- `submit` calls `spender.require_auth()`, and the pool moves tokens with
+  `token.transfer(spender, pool, amount)`. Both the adapter's own call and the nested transfer need
+  authorisation from a contract earlier in the stack, so the adapter pre-authorises the transfer
+  explicitly with `authorize_as_current_contract`.
+
 ### What is still missing
 
-The **Blend adapter**. The vault is proven against a mock that behaves; the adapter is the piece that
-talks to `submit` and a `Request`, and it needs a live position on Blend Fixed to be trusted. That is
-the next commit, and the test for it is a real deposit of a small amount on mainnet, read back
-through `value_of`.
+A position on **mainnet** Blend Fixed, and the three tier configs deployed as data. The adapter is
+proven against testnet's pool; mainnet is the same ABI against a pool with real money in it, and the
+test for it is a small deposit read back through `value_of`.

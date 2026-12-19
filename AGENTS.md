@@ -278,7 +278,16 @@ pnpm refuses to relink it.
 - Venue interface: `deposit/withdraw/value_of/capacity/supply_apr`. The vault pre-authorises a
   venue's withdraw with `authorize_as_current_contract`, because the vault is a contract earlier in
   the call stack; deposits need no auth escalation (vault transfers, venue verifies its balance).
-- Missing: the Blend adapter (submit + Request), and its proof is a small real position on mainnet.
+- `contracts/blend-adapter` talks to a real Blend v2 pool: `submit` with a `Request`, positions read
+  back from the pool after every call rather than trusted from the request.
+- Gotchas, each of which cost a cycle: `Positions` is a struct of three maps (`liabilities`,
+  `collateral`, `supply`), not a flat map; `bstop_rate` is 1e7-scaled, not bps; `submit` requires
+  `spender.require_auth()` plus a pre-authorised nested `transfer`.
+- `npm run vault:smoke` deploys both to testnet against Blend's pool `CCEBVDYM…` (XLM reserve) and
+  proves deposit → rebalance → withdraw. Testnet occasionally rejects the first submission of a
+  fresh contract with no diagnostic events (footprint race); the script retries once, which is safe
+  because a Soroban tx is atomic.
+- Testnet pool is ~98% utilised, so its APR is ~254% — a stress case, never a forecast.
 
 ## Vault (tiers)
 - `VAULT.md` is the spec: three vaults over one Blend-family adapter, differing only in policy.
