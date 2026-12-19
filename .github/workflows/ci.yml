@@ -1,0 +1,146 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # Everything that can be proven without a vendor account. The suites here
+  # construct the vendor clients (the app needs them to boot) but never call
+  # them, so placeholders satisfy the loader and no credential is involved.
+  offline:
+    name: typecheck, database and auth suites
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_DB: aether
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/aether?sslmode=disable
+      AUTH_DOMAIN: http://localhost:3000
+      JWT_SECRET: ci-only-secret-ci-only-secret-32
+      GAIAN_API_KEY: ci-placeholder
+      GAIAN_SECRET_KEY: ci-placeholder
+      FYSTACK_API_KEY: ci-placeholder
+      FYSTACK_API_SECRET: ci-placeholder
+      FYSTACK_WORKSPACE_ID: ci-placeholder
+      FYSTACK_BASE_URL: https://example.invalid/api/v1
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Migrate a fresh database
+        run: npm run db:migrate
+
+      - name: Migrations and repositories
+        run: npm run db:smoke
+
+      - name: Auth
+        run: npm run auth:smoke
+
+      - name: Profiles
+        run: npm run profiles:smoke
+
+  # The suites that talk to Gaian and Fystack. They are skipped, not failed,
+  # when the repository has no sandbox credentials: a fork cannot be expected
+  # to hold them, and a red build would hide the offline result.
+  vendor:
+    name: live vendor suites
+    runs-on: ubuntu-latest
+    needs: offline
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_DB: aether
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/aether?sslmode=disable
+      AUTH_DOMAIN: http://localhost:3000
+      JWT_SECRET: ci-only-secret-ci-only-secret-32
+      RAMP_KYC_CALLBACK_URL: http://localhost:3000/kyc/callback
+      GAIAN_API_KEY: ${{ secrets.GAIAN_API_KEY }}
+      GAIAN_SECRET_KEY: ${{ secrets.GAIAN_SECRET_KEY }}
+      GAIAN_ENVIRONMENT: sandbox
+      GAIAN_BASE_URL_SANDBOX: https://sandbox.gaian.network
+      FYSTACK_API_KEY: ${{ secrets.FYSTACK_API_KEY }}
+      FYSTACK_API_SECRET: ${{ secrets.FYSTACK_API_SECRET }}
+      FYSTACK_WORKSPACE_ID: ${{ secrets.FYSTACK_WORKSPACE_ID }}
+      FYSTACK_BASE_URL: https://api.enterprise-sandbox.fystack.io/api/v1
+      FYSTACK_WALLET_ID: ${{ secrets.FYSTACK_WALLET_ID }}
+      FYSTACK_STELLAR_ADDRESS: ${{ secrets.FYSTACK_STELLAR_ADDRESS }}
+      FYSTACK_STELLAR_XLM_ASSET_ID: ${{ vars.FYSTACK_STELLAR_XLM_ASSET_ID }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Decide whether the sandbox is reachable
+        id: sandbox
+        run: |
+          if [ -z "$GAIAN_API_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "No Gaian credentials on this repository; live suites skipped."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Migrate a fresh database
+        if: steps.sandbox.outputs.available == 'true'
+        run: npm run db:migrate
+
+      - name: Vendor connectivity and signing
+        if: steps.sandbox.outputs.available == 'true'
+        run: npm run smoke:integrations
+
+      - name: Ramp (KYC, quote, order, verify, linking)
+        if: steps.sandbox.outputs.available == 'true'
+        run: npm run ramp:smoke
+
+      - name: Off-ramp (payout quote, order, XDR)
+        if: steps.sandbox.outputs.available == 'true'
+        run: npm run offramp:smoke
+
+      - name: Wallets (Fystack provisioning, withdrawals)
+        if: steps.sandbox.outputs.available == 'true'
+        run: npm run wallets:smoke

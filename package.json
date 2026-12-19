@@ -1,0 +1,48 @@
+{
+  "name": "aevum",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-custodial, agent-native stablecoin payment and treasury rails on Stellar",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "smoke:integrations": "node --env-file-if-exists=.env scripts/integrations_smoke.ts",
+    "smoke:gaian": "node --env-file-if-exists=.env scripts/gaian_smoke.mjs",
+    "db:migrate": "node --env-file-if-exists=.env scripts/db_migrate.ts",
+    "db:smoke": "node --env-file-if-exists=.env scripts/db_smoke.ts",
+    "dev": "node --env-file-if-exists=.env --watch src/server.ts",
+    "start": "node --env-file-if-exists=.env src/server.ts",
+    "auth:smoke": "node --env-file-if-exists=.env scripts/auth_smoke.ts",
+    "wallets:smoke": "node --env-file-if-exists=.env scripts/wallets_smoke.ts",
+    "profiles:smoke": "node --env-file-if-exists=.env scripts/profiles_smoke.ts",
+    "ramp:smoke": "node --env-file-if-exists=.env scripts/ramp_smoke.ts",
+    "paid:leg": "node --env-file-if-exists=.env scripts/paid_leg.ts",
+    "stellar:payer": "node --env-file-if-exists=.env scripts/stellar_payer.ts",
+    "offramp:smoke": "node --env-file-if-exists=.env scripts/offramp_smoke.ts",
+    "send:smoke": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=web/.env.local scripts/send_smoke.ts",
+    "swap:smoke": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=web/.env.local scripts/swap_smoke.ts",
+    "payout:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/payout_accounts_smoke.ts",
+    "collector:deploy": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/aqua_collector.ts deploy",
+    "collector:status": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/aqua_collector.ts status",
+    "collector:claim": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/aqua_collector.ts claim",
+    "aqua:smoke": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=web/.env.local scripts/aqua_route_smoke.ts"
+  },
+  "dependencies": {
+    "@aquariusdefi/sdk": "^0.8.3",
+    "@cavos/kit": "^0.7.1",
+    "@fastify/cors": "^11.4.3",
+    "@gaian-network/sdk": "^2.0.0",
+    "@stellar/stellar-sdk": "^17.5.0",
+    "fastify": "^5.12.10",
+    "jose": "^6.3.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

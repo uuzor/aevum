@@ -1,0 +1,88 @@
+"use client";
+
+/**
+ * Cavos, as a `WalletAdapter`.
+ *
+ * The React provider owns the login modal, the OAuth redirect and the callback,
+ * so the adapter does not connect anything itself — it wraps whichever wallet
+ * the provider currently holds. `connect()` therefore only succeeds once the
+ * user is signed in, and the UI drives sign-in through `login`/`openModal`.
+ *
+ * The account address and the key that signs are different things here: Cavos
+ * signs messages with a control key that is a signer on the account, which is
+ * why `signMessage` returns the key alongside the signature.
+ */
+import { useMemo } from "react";
+import { useCavos } from "@cavos/kit/react";
+import {
+  toBase64,
+  WalletError,
+  type SignedMessage,
+  type WalletAdapter,
+  type WalletConnection,
+} from "../stellar/wallet";
+
+/**
+ * OAuth providers go through `login`. Email is a code flow inside the modal, so
+ * it is `openModal()` rather than a provider name — the kit does not accept
+ * "email" here.
+ */
+export type CavosOAuthProvider = "google" | "apple" | "github" | "telegram";
+
+/** What Cavos knows about the signed-in person: no profile of our own. */
+export interface CavosUser {
+  userId: string;
+  email?: string;
+  /** Display name from the OAuth id_token; unset for email sign-in. */
+  name?: string;
+  provider?: string;
+}
+
+export interface CavosAdapterState {
+  adapter: WalletAdapter | null;
+  address: string | null;
+  user: CavosUser | null;
+  isAuthenticated: boolean;
+  isLoading: boolean;
+  login: (provider?: CavosOAuthProvider) => void;
+  openModal: () => void;
+  logout: () => void;
+}
+
+export function useCavosAdapter(): CavosAdapterState {
+  const { wallet, user, isAuthenticated, isLoading, login, openModal, logout } = useCavos();
+
+  const stellar = wallet !== null && wallet !== undefined && wallet.chain === "stellar" ? wallet : null;
+
+  const adapter = useMemo<WalletAdapter | null>(() => {
+    if (stellar === null) return null;
+
+    return {
+      id: "cavos",
+      name: "Cavos",
+      connect: async (): Promise<WalletConnection> => ({ address: stellar.address }),
+      disconnect: async () => {
+        logout();
+      },
+      signMessage: async (message: string): Promise<SignedMessage> => {
+        const result = await stellar.signMessage(message);
+        if (result.curve !== "ed25519") {
+          throw new WalletError("UNSUPPORTED", `Cavos signed with ${result.curve}, expected ed25519`);
+        }
+        return { signature: toBase64(result.signature), publicKey: result.publicKey, scheme: "cavos" };
+      },
+      signTransaction: (xdr: string) => stellar.signXdr(xdr),
+    };
+  }, [stellar, logout]);
+
+  return {
+    adapter,
+    address: stellar?.address ?? null,
+    user: user ?? null,
+    isAuthenticated,
+    isLoading,
+    login: (provider: CavosOAuthProvider = "google") => login(provider),
+    openModal: () => openModal(),
+    logout: () => logout(),
+  };
+}

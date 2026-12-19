@@ -1,0 +1,28 @@
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+build/
+
+# Frontend (Next.js) build output and generated files
+web/.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# Misc
+.DS_Store
+*.log
+.agent_tmp/

@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src/**/*.ts", "scripts/**/*.ts"],
+  // These smoke scripts import `web/src` modules, which are written for the
+  // bundler's extensionless resolution. Pulling them into this program makes
+  // every one of those imports a TS2835. `web/` has its own tsconfig that
+  // checks them; the scripts themselves run through `scripts/ts-resolve.mjs`.
+  "exclude": [
+    "scripts/send_smoke.ts",
+    "scripts/swap_smoke.ts",
+    "scripts/aqua_route_smoke.ts"
+  ]
+}
