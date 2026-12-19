@@ -31,6 +31,14 @@ const WASM_DIR = 'contracts/target/wasm32v1-none/release'
 const FEE_BPS = Number(process.env.AEVUM_FEE_BPS?.trim() ?? '30')
 const MAX_FEE_BPS = Number(process.env.AEVUM_MAX_FEE_BPS?.trim() ?? '200')
 
+// The note sizes the pool accepts: 0.1, 1 and 10 USDC at 7 decimals. A note of
+// every possible amount is its own fingerprint, so the pool only mints notes in
+// a small set and the anonymity set becomes every unspent note of that size.
+const DENOMINATIONS = (process.env.AEVUM_DENOMINATIONS?.trim() ?? '1000000,10000000,100000000')
+  .split(',')
+  .map((value) => BigInt(value.trim()))
+  .filter((value) => value > 0n)
+
 const server = new rpc.Server(RPC_URL, { allowHttp: RPC_URL.startsWith('http://') })
 
 function payer(): Keypair {
@@ -177,11 +185,17 @@ async function deploy(): Promise<void> {
   const shieldHash = await upload(`${WASM_DIR}/shield_pool.wasm`, signer)
   const shield = await create(
     shieldHash,
-    [nativeToScVal(admin, { type: 'address' }), verificationKey()],
+    [
+      nativeToScVal(admin, { type: 'address' }),
+      verificationKey(),
+      xdr.ScVal.scvVec(DENOMINATIONS.map((value) => nativeToScVal(value, { type: 'i128' }))),
+    ],
     signer,
     'shield-pool',
   )
-  console.log(`shield-pool ${shield}`)
+  console.log(
+    `shield-pool ${shield}  (notes of ${DENOMINATIONS.map((value) => value.toString()).join(' / ')} stroops)`,
+  )
 
   console.log('\nAdd these to .env:\n')
   console.log(`AEVUM_BATCH_PAY=${batchPay}`)
@@ -197,6 +211,23 @@ function usdc(): Address {
   return new Address(asset.contractId(PASSPHRASE))
 }
 
+/// A `#[contracttype]` struct is a map with symbol keys, sorted canonically.
+function struct(entries: Array<[string, xdr.ScVal]>): xdr.ScVal {
+  return xdr.ScVal.scvMap(
+    [...entries]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([key, val]) => new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(key), val })),
+  )
+}
+
+function proofValue(proof: { pi_a: string[]; pi_b: string[][]; pi_c: string[] }): xdr.ScVal {
+  return struct([
+    ['a', xdr.ScVal.scvBytes(g1(proof.pi_a))],
+    ['b', xdr.ScVal.scvBytes(g2(proof.pi_b))],
+    ['c', xdr.ScVal.scvBytes(g1(proof.pi_c))],
+  ])
+}
+
 async function invoke(contract: string, fn: string, args: xdr.ScVal[], signer: Keypair) {
   const result = await submit(
     Operation.invokeContractFunction({ contract, function: fn, args }),
@@ -204,6 +235,50 @@ async function invoke(contract: string, fn: string, args: xdr.ScVal[], signer: K
   )
   if (result.status !== 'SUCCESS') throw new Error(`${fn} failed: ${result.status}`)
   return result.returnValue
+}
+
+const at = <T>(items: T[], index: number): T => {
+  const item = items[index]
+  if (item === undefined) throw new Error(`missing item ${index}`)
+  return item
+}
+
+const fieldBytes32 = (value: bigint) => Buffer.from(value.toString(16).padStart(64, '0'), 'hex')
+const randomField = () => BigInt('0x' + randomBytes(31).toString('hex'))
+
+/// A fresh account needs XLM and a USDC trustline before the pool can pay it.
+async function openAccount(account: Keypair, asset: Address): Promise<void> {
+  const funded = await fetch(`https://friendbot.stellar.org?addr=${account.publicKey()}`)
+  if (!funded.ok && funded.status !== 400) throw new Error(`friendbot said ${funded.status}`)
+  await submit(
+    Operation.invokeContractFunction({
+      contract: asset.toString(),
+      function: 'trust',
+      args: [nativeToScVal(account.publicKey(), { type: 'address' })],
+    }),
+    account,
+  )
+}
+
+/// What a batch actually costs, read from a simulation: the instruction count
+/// the host priced, and the resource fee in stroops.
+async function simulateCost(
+  operation: xdr.Operation,
+  signer: Keypair,
+): Promise<{ instructions: number; fee: string } | undefined> {
+  const tx = new TransactionBuilder(await server.getAccount(signer.publicKey()), {
+    fee: '1000000',
+    networkPassphrase: PASSPHRASE,
+  })
+    .addOperation(operation)
+    .setTimeout(60)
+    .build()
+  const simulated = await server.simulateTransaction(tx)
+  if (rpc.Api.isSimulationError(simulated)) return undefined
+  return {
+    instructions: simulated.transactionData.build().resources.instructions,
+    fee: simulated.minResourceFee,
+  }
 }
 
 async function smoke(): Promise<void> {
@@ -228,120 +303,130 @@ async function smoke(): Promise<void> {
   console.log(`batch-pay   ${batchPay}`)
   console.log(`  fee_bps ${await read(batchPay, 'fee_bps')}  cap ${await read(batchPay, 'max_fee_bps')}`)
 
-  // Fresh accounts need XLM and a USDC trustline before they can be paid.
   const recipients = [Keypair.random(), Keypair.random(), Keypair.random()]
-  for (const recipient of recipients) {
-    const funded = await fetch(`https://friendbot.stellar.org?addr=${recipient.publicKey()}`)
-    if (!funded.ok && funded.status !== 400) throw new Error(`friendbot said ${funded.status}`)
-    await submit(
-      Operation.invokeContractFunction({
-        contract: asset.toString(),
-        function: 'trust',
-        args: [nativeToScVal(recipient.publicKey(), { type: 'address' })],
-      }),
-      recipient,
-    )
-  }
+  for (const recipient of recipients) await openAccount(recipient, asset)
   const amounts = [1_000_000n, 2_500_000n, 4_000_000n]
-  // A `#[contracttype]` struct is a map with symbol keys, sorted canonically.
   const payments = recipients.map((kp, i) =>
-    xdr.ScVal.scvMap([
-      new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol('amount'), val: nativeToScVal(amounts[i], { type: 'i128' }) }),
-      new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol('to'), val: nativeToScVal(kp.publicKey(), { type: 'address' }) }),
+    struct([
+      ['amount', nativeToScVal(amounts[i], { type: 'i128' })],
+      ['to', nativeToScVal(kp.publicKey(), { type: 'address' })],
     ]),
   )
   const fee = await invoke(
     batchPay,
     'pay',
-    [nativeToScVal(signer.publicKey(), { type: 'address' }), nativeToScVal(asset, { type: 'address' }), xdr.ScVal.scvVec(payments)],
-    signer,
-  )
-  console.log(`  paid 3 recipients ${amounts.reduce((a, b) => a + b, 0n)} stroops, fee ${scValToNative(fee!)}`)
-
-  console.log(`shield-pool ${shield}`)
-
-  // A deposit and a gift, then a real proof for the deposit. The prover is the
-  // same one `circuits/` uses, so the live path and the tested path are the same
-  // code.
-  const secret = BigInt('0x' + randomBytes(31).toString('hex'))
-  const salt = BigInt('0x' + randomBytes(31).toString('hex'))
-  const amount = 1_000_000n
-  const kit = await import('../circuits/note.mjs').then((m) => m.createNoteKit())
-  const note = kit.note(secret, salt, amount)
-
-  const commitment = Buffer.from(note.commitment.toString(16).padStart(64, '0'), 'hex')
-  await invoke(
-    shield,
-    'deposit',
     [
       nativeToScVal(signer.publicKey(), { type: 'address' }),
       nativeToScVal(asset, { type: 'address' }),
-      nativeToScVal(amount, { type: 'i128' }),
-      xdr.ScVal.scvBytes(commitment),
+      xdr.ScVal.scvVec(payments),
     ],
     signer,
   )
-  const depth = await read(shield, 'next_index', [nativeToScVal(asset, { type: 'address' })])
-  console.log(`  deposited ${amount} stroops, pool now holds ${depth} leaves`)
+  console.log(
+    `  paid 3 recipients ${amounts.reduce((a, b) => a + b, 0n)} stroops, fee ${scValToNative(fee!)}`,
+  )
 
-  // Events land with the ledger that closed the deposit, and the RPC's index
-  // can trail it by a moment.
+  console.log(`shield-pool ${shield}`)
+  const denominations = ((await read(shield, 'denominations')) as bigint[] | undefined) ?? []
+  console.log(`  denominations ${denominations.join(' / ')} stroops`)
+  const note = denominations[0]
+  if (note === undefined) throw new Error('the pool accepts no denominations')
+
+  // Two notes in one deposit: composing a payment out of denominations is the
+  // normal case, and it should cost one transaction.
+  const kit = await import('../circuits/note.mjs').then((module) => module.createNoteKit())
+  const notes = [
+    kit.note(randomField(), randomField(), note),
+    kit.note(randomField(), randomField(), note),
+  ]
+  await invoke(
+    shield,
+    'deposit_many',
+    [
+      nativeToScVal(signer.publicKey(), { type: 'address' }),
+      nativeToScVal(asset, { type: 'address' }),
+      xdr.ScVal.scvVec(
+        notes.map((deposited) =>
+          struct([
+            ['amount', nativeToScVal(note, { type: 'i128' })],
+            ['commitment', xdr.ScVal.scvBytes(fieldBytes32(deposited.commitment))],
+          ]),
+        ),
+      ),
+    ],
+    signer,
+  )
+  console.log(`  deposited ${notes.length} notes of ${note} stroops in one transaction`)
+
+  // Events land with the ledger that closed the deposit, and the RPC's index can
+  // trail it by a moment.
   let leaves: bigint[] = []
-  let index = -1
-  for (let attempt = 0; attempt < 10 && index < 0; attempt += 1) {
+  let indices: number[] = []
+  for (let attempt = 0; attempt < 10 && indices.length !== notes.length; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000))
     leaves = await poolLeaves(shield, asset)
-    index = leaves.findIndex((leaf) => leaf === note.leaf)
+    const found = notes.map((deposited) => leaves.findIndex((leaf) => leaf === deposited.leaf))
+    indices = found.every((index) => index >= 0) ? found : []
   }
-  if (index < 0) throw new Error(`the deposit did not reach the tree (${leaves.length} leaves seen)`)
-  console.log(`  tree holds ${leaves.length} leaves, this note is at ${index}`)
-  const proofJson = execFileSync(
-    'node',
-    ['circuits/prove.mjs'],
-    {
+  if (indices.length !== notes.length) {
+    throw new Error(`the deposit did not reach the tree (${leaves.length} leaves seen)`)
+  }
+  console.log(`  tree holds ${leaves.length} leaves, the new notes are at ${indices.join(' and ')}`)
+
+  const payees = [Keypair.random(), Keypair.random()]
+  for (const payee of payees) await openAccount(payee, asset)
+
+  const proved = notes.map((deposited, i) => {
+    const output = execFileSync('node', ['circuits/prove.mjs'], {
       input: JSON.stringify({
-        secret: '0x' + secret.toString(16),
-        salt: '0x' + salt.toString(16),
-        amount: amount.toString(),
+        secret: '0x' + deposited.secret.toString(16),
+        salt: '0x' + deposited.salt.toString(16),
+        amount: note.toString(),
         leaves: leaves.map((leaf) => '0x' + leaf.toString(16)),
-        index,
-        recipient: signer.publicKey(),
+        index: at(indices, i),
+        recipient: at(payees, i).publicKey(),
         relayer: null,
         relayerFee: '0',
       }),
       encoding: 'utf8',
-    },
-  )
-  const proved = JSON.parse(proofJson) as {
-    proof: { pi_a: string[]; pi_b: string[][]; pi_c: string[] }
-    public: string[]
-    root: string
-    nullifier: string
-  }
+    })
+    return JSON.parse(output) as {
+      proof: { pi_a: string[]; pi_b: string[][]; pi_c: string[] }
+      public: string[]
+    }
+  })
 
-  const proofScVal = xdr.ScVal.scvMap([
-    new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol('a'), val: xdr.ScVal.scvBytes(g1(proved.proof.pi_a)) }),
-    new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol('b'), val: xdr.ScVal.scvBytes(g2(proved.proof.pi_b)) }),
-    new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol('c'), val: xdr.ScVal.scvBytes(g1(proved.proof.pi_c)) }),
-  ])
-
-  await invoke(
-    shield,
-    'withdraw',
-    [
+  // One transaction, two spends, two payouts: the pool's balance moves once.
+  const settle = Operation.invokeContractFunction({
+    contract: shield,
+    function: 'withdraw_many',
+    args: [
       nativeToScVal(asset, { type: 'address' }),
-      proofScVal,
-      fieldBytes(proved.public[0]),
-      fieldBytes(proved.public[1]),
-      nativeToScVal(amount, { type: 'i128' }),
-      nativeToScVal(signer.publicKey(), { type: 'address' }),
-      xdr.ScVal.scvVoid(),
-      nativeToScVal(0, { type: 'i128' }),
+      xdr.ScVal.scvVec(
+        proved.map((settled, i) =>
+          struct([
+            ['amount', nativeToScVal(note, { type: 'i128' })],
+            ['nullifier_hash', fieldBytes(settled.public[1])],
+            ['proof', proofValue(settled.proof)],
+            ['recipient', nativeToScVal(at(payees, i).publicKey(), { type: 'address' })],
+            ['relayer', xdr.ScVal.scvVoid()],
+            ['relayer_fee', nativeToScVal(0, { type: 'i128' })],
+            ['root', fieldBytes(settled.public[0])],
+          ]),
+        ),
+      ),
     ],
-    signer,
+  })
+  const cost = await simulateCost(settle, signer)
+  await submit(settle, signer)
+  console.log(
+    `  settled ${proved.length} notes in one transaction` +
+      (cost ? ` (${cost.instructions} cpu instructions, ${cost.fee} stroops of resource fee)` : ''),
   )
-  console.log('  withdrew with a Groth16 proof')
-  console.log(`  nullifier spent: ${await read(shield, 'is_spent', [fieldBytes(proved.public[1])])}`)
+  for (const settled of proved) {
+    const spent = await read(shield, 'is_spent', [fieldBytes(settled.public[1])])
+    console.log(`  nullifier spent: ${spent}`)
+  }
 }
 
 const command = process.argv[2] ?? 'deploy'

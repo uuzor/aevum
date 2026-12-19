@@ -254,9 +254,23 @@ pnpm refuses to relink it.
 ## Contracts (batch pay, shielded pool)
 - `contracts/` is a Rust workspace (`batch-pay`, `shield-pool`); `circuits/` is the Groth16 circuit
   that the pool verifies. Both are testnet-deployed: batch-pay
-  `CAVSXO5IWRD3KYOUVRXL7OAMOGVCVK2G3JJHJ7HXNDGC5KI4OIZHMYTT`, shield-pool
-  `CAC7JJ6VVPRDAGVXRCNMLTPNZIEJJW6DUNYSZDVKRN2C7HTFHHD23ZEB`. `npm run
+  `CBPNCFRPO6G2FSPKN6H4JKYNWDOG4SY5CCYJ7PZ362JW4Q6UIWK6SD76`, shield-pool
+  `CCVCEZRQZUZVJFTJTOVFJJZ7654C3XOFHRX35YNWU57IDNJN7SL7VHSV`. `npm run
   contracts:deploy|smoke`, and `Contracts.md` is the reference.
+- Notes are only minted in **denominations** fixed at construction (default 0.1/1/10 USDC) and the
+  set is append-only — there is no `remove_denomination`, because removing one freezes every unspent
+  note of that size forever. The check is in the contract, not the circuit, and that is sound:
+  `amount` is already a public input bound to the leaf, so the contract only narrows its domain. It
+  runs before the pairing check, so a wrong amount costs no instructions.
+- A user composing an amount that is not a denomination uses `deposit_many` (one transfer, one auth);
+  without it, 250 USDC against 1/10/100 is seven transactions.
+- `withdraw_many` is capped at 4 by the contract but the **network binds at 2**: two proofs measured
+  76.1M of the 100M instruction budget on testnet, ~253k stroops of resource fee. Do not raise the
+  cap without re-measuring, and do not promise a settlement of more than two spends today.
+- Batching has a cost: the notes in one batch are visibly spent together (co-spend linkage). That is
+  the operator being public, not the depositor — say so when describing the privacy guarantee.
+  Amounts are public at deposit, and a single withdrawal is still readable as a denomination and a
+  balance delta.
 - Build the wasm with `npm run contracts:build`, which targets `wasm32v1-none` and sets
   `STELLAR_CLI_VERSION=30.0.0`. Without that variable `soroban-sdk` 30's build script exits with
   "requires stellar-cli v30.0.0+" — a plain `cargo build` is not enough, and `wasm32-unknown-unknown`
@@ -275,9 +289,9 @@ pnpm refuses to relink it.
   swapped. Contract-struct args must be ScMaps with **symbol** keys in canonical (alphabetical)
   order — `nativeToScVal(obj, {type: 'map'})` produces string keys and the host answers
   `Error(Value, UnexpectedType)`.
-- Amounts are public in the pool. It hides the deposit-to-withdrawal link, not the amount or the
-  timing. The verifying key came from a single-party dev ceremony, so the pool is a proof of
-  mechanism, not a place to put real money.
+- The verifying key came from a single-party dev ceremony, so the pool is a proof of mechanism, not
+  a place to put real money. The pool hides the deposit-to-withdrawal link; denominations stop the
+  amount being a fingerprint; batching hides the split. Nothing hides that money moved.
 
 ## Verification habits
 `npx tsc --noEmit` in `web/` and at the root; `npm run auth:smoke`, `npm run wallets:smoke`,

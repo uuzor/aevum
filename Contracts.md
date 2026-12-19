@@ -5,25 +5,27 @@ repository on 2026-12-19, and both are exercised by the smoke script against rea
 
 | Piece | Where | Live (testnet) |
 | - | - | - |
-| Batch payment | `contracts/batch-pay/` | `CAVSXO5IWRD3KYOUVRXL7OAMOGVCVK2G3JJHJ7HXNDGC5KI4OIZHMYTT` |
-| Shielded pool (private payment, private gift) | `contracts/shield-pool/` | `CAC7JJ6VVPRDAGVXRCNMLTPNZIEJJW6DUNYSZDVKRN2C7HTFHHD23ZEB` |
+| Batch payment | `contracts/batch-pay/` | `CBPNCFRPO6G2FSPKN6H4JKYNWDOG4SY5CCYJ7PZ362JW4Q6UIWK6SD76` |
+| Shielded pool (private payment, private gift, settlement) | `contracts/shield-pool/` | `CCVCEZRQZUZVJFTJTOVFJJZ7654C3XOFHRX35YNWU57IDNJN7SL7VHSV` |
 | Groth16 circuit | `circuits/` | proving key 5.3 MB, 11,849 constraints |
 | USDC (Circle, testnet) | Stellar Asset Contract | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` |
 
 `npm run contracts:smoke` reproduces this, end to end, on testnet:
 
 ```
-batch-pay   CAVSXO5IWRD3KYOUVRXL7OAMOGVCVK2G3JJHJ7HXNDGC5KI4OIZHMYTT
+batch-pay   CBPNCFRPO6G2FSPKN6H4JKYNWDOG4SY5CCYJ7PZ362JW4Q6UIWK6SD76
   fee_bps 30  cap 200
   paid 3 recipients 7500000 stroops, fee 22500
-shield-pool CAC7JJ6VVPRDAGVXRCNMLTPNZIEJJW6DUNYSZDVKRN2C7HTFHHD23ZEB
-  deposited 1000000 stroops, pool now holds 4 leaves
-  tree holds 4 leaves, this note is at 3
-  withdrew with a Groth16 proof
+shield-pool CCVCEZRQZUZVJFTJTOVFJJZ7654C3XOFHRX35YNWU57IDNJN7SL7VHSV
+  denominations 1000000 / 10000000 / 100000000 stroops
+  deposited 2 notes of 1000000 stroops in one transaction
+  tree holds 2 leaves, the new notes are at 0 and 1
+  settled 2 notes in one transaction (76108281 cpu instructions, 253337 stroops of resource fee)
+  nullifier spent: true
   nullifier spent: true
 ```
 
-The proof in that run was generated on the calling machine, from a note deposited one transaction
+The proofs in that run were generated on the calling machine, from notes deposited one transaction
 earlier, and verified by the contract against a Merkle root it had computed itself.
 
 ---
@@ -80,7 +82,44 @@ nullifier  = Poseidon(secret)                  ← published once, at spend
 The contract, not the client, hashes the leaf. A note therefore cannot claim to be worth more than
 was paid in: the amount is bound to the commitment by the same hash the circuit proves membership of.
 
-### 2.3 Deposit, tree, withdrawal
+### 2.3 Denominations
+
+A note of every possible value is its own fingerprint. Two deposits of 249.63 USDC, twenty minutes
+apart, are a correlation no proof can undo — the withdrawal is unlinkable, but the *amount* still
+points at who deposited it.
+
+So the pool only mints notes in a small set of amounts, fixed at construction and only ever added to:
+
+```rust
+__constructor(admin, vk, denominations: Vec<i128>)   // 0.1, 1 and 10 USDC by default
+add_denomination(amount)                             // admin only, append-only
+denominations() -> Vec<i128>
+```
+
+The anonymity set becomes every unspent note of that size, which is the only anonymity set that
+matters. A 250 USDC deposit becomes two 100s and five 10s, and the two 100s that leave later can
+belong to anyone.
+
+The check lives in the contract rather than the circuit, and that is sound: `amount` is already a
+public input bound to the leaf by the proof, so the contract is narrowing the domain of a value the
+proof has already pinned down. No circuit change, and no way to spend a note at an amount the pool
+would not accept. It is also checked *before* the pairing check, so a wrong amount costs nothing.
+
+There is deliberately no way to remove a denomination. Removing one freezes every unspent note of
+that size forever, and the set is capped at 16 because the membership check is a scan.
+
+### 2.4 Composing an amount
+
+`deposit_many` mints several notes in one call — one authorisation, one transfer, one fee:
+
+```rust
+deposit_many(from, asset, notes: Vec<Deposit>) -> u32     // Deposit { commitment, amount }
+```
+
+Without it, a 250 USDC deposit against denominations of 1, 10 and 100 would be seven transactions,
+and nobody would use the pool.
+
+### 2.5 Deposit, tree, withdrawal
 
 Each asset gets its own append-only Poseidon Merkle tree of depth 20 — 1,048,576 notes. The
 contract keeps the frontier, so an insert costs 20 hashes and no storage of the tree. The last 30
@@ -91,14 +130,39 @@ user is signing.
 deposit(from, asset, amount, commitment) -> u32          // index of the leaf
 withdraw(asset, proof, root, nullifier_hash, amount,
          recipient, relayer, relayer_fee)
+withdraw_many(asset, spends: Vec<Spend>) -> u32
 ```
 
-`withdraw` checks, in this order: the nullifier has not been spent (cheap, and it is the common
-failure), the Groth16 proof verifies against the seven public inputs, the root is one of this asset's
-last thirty, and only then burns the nullifier and pays. A failed proof does not burn a nullifier, so
-a malformed proof costs the caller their fee and nothing else.
+`withdraw` checks, in this order: the amount is a denomination, the nullifier has not been spent
+(cheap, and it is the common failure), the Groth16 proof verifies against the seven public inputs,
+the root is one of this asset's last thirty — and only then burns the nullifier and pays. A failed
+proof does not burn a nullifier, so a malformed proof costs the caller their fee and nothing else.
 
-### 2.4 The circuit
+### 2.6 Settlement: why one payout should not be one transaction
+
+The pool's token balance is public. A single withdrawal of 250 is therefore visible as a 250 balance
+delta, however good the proof is. `withdraw_many` spends several notes and pays every recipient in
+one transaction, so what an observer sees is one balance movement for a batch of payouts:
+
+```
+one withdrawal of 250      → balance −250
+a batch of two 100s        → balance −200, two recipients paid
+```
+
+Each `Spend` carries its own proof, root, nullifier, recipient, relayer and fee, so a settlement
+operator can collect a fee per payout and each proof stays bound to exactly the payout it authorises.
+All or nothing: one bad proof reverts the batch, so a settlement never half-happens.
+
+The trade-off is co-spend linkage: the notes in one batch are visibly spent together, which tells an
+observer that those notes share an operator (not a depositor). For a merchant settling its own
+payouts that is already public knowledge.
+
+The cap is four spends per call, and the network binds first: two proofs measured 76.1M of the 100M
+instruction budget, so **two is what fits today**, at about 253,000 stroops of resource fee for the
+pair. The contract cap sits above the network's limit on purpose — the budget is a network parameter,
+and raising it should not need a redeploy.
+
+### 2.7 The circuit
 
 `circuits/withdraw.circom`, 11,849 constraints, BN254, Groth16:
 
@@ -119,23 +183,23 @@ cannot be redirected: change the recipient and the pairing check fails. That is 
 safe — a relayer can pay the Soroban fee on a recipient's behalf, take `relayerFee` for it, and
 cannot touch the rest.
 
-### 2.5 What is private, and what is not
+### 2.8 What is private, and what is not
 
 | | Visible on chain | Hidden |
 | - | - | - |
 | Who paid whom | — | the link between deposit and withdrawal |
-| Amount | yes, at deposit and at withdrawal | — |
+| Amount | yes at deposit; at withdrawal only which denomination left, and the batch total | the split inside a batch |
 | Asset | yes | — |
 | Timing | yes | — |
-| Note ownership | — | who holds the note between deposit and spend |
+| Note ownership | — | who holds a note between deposit and spend |
 | Relayer | yes, when one is used | — |
 
-Amounts being public is the honest limitation: two deposits of the same unusual amount, close
-together, are a correlation an observer can try. Fixed denominations, or a pool that mixes, is the
-usual answer and is not built. The pool hides the *link*; it does not hide that money moved, how
-much, or when.
+The honest summary: the pool hides the *link*, denominations keep the amount from being a
+fingerprint, and batching hides the split. It does not hide that money moved, when, or in what asset.
+Deposits are public in full, so the deposit side of the link is the user's problem to break — fund
+the depositing account from somewhere that is not obviously yours.
 
-### 2.6 The trusted setup
+### 2.9 The trusted setup
 
 The verifying key was produced by a **development ceremony**: a single contribution with a fixed
 entropy string, run by `circuits/build.mjs`. Whoever ran it could forge proofs for that key, which is
@@ -185,18 +249,20 @@ the same circuit are not interchangeable.
 
 ```bash
 npm run contracts:build     # wasm, for wasm32v1-none
-npm run contracts:test      # 21 tests, both crates
+npm run contracts:test      # 31 tests, both crates
 npm run contracts:deploy    # upload wasm, create both contracts, print ids
-npm run contracts:smoke     # pay a batch, deposit, prove, withdraw — on testnet
+npm run contracts:smoke     # pay a batch, deposit, prove, settle — on testnet
 
 cd circuits && npm run build   # circuit, dev ceremony, fixture for the Rust tests
 cd circuits && npm test        # re-prove and fail if the committed fixture went stale
 ```
 
 The tests are not mocks. `contracts/shield-pool/src/fixture.rs` is generated by the circuit build and
-holds a real verifying key and two real proofs, so `cargo test` runs the actual pairing check against
-the actual key. If the circuit changes and the fixture is not regenerated, `npm test` in `circuits/`
-says so.
+holds a real verifying key and three real proofs — a payment, a gift and a second payment for a
+settlement batch — so `cargo test` runs the actual pairing check against the actual key. If the
+circuit changes and the fixture is not regenerated, `npm test` in `circuits/` says so. Proving is
+randomised, so that check masks the proof bytes and re-verifies the fresh ones rather than diffing
+the file.
 
 One build note: `soroban-sdk` 30 refuses a plain `cargo build` for wasm unless it believes the
 Stellar CLI is present, because the CLI is what shakes the contract spec. The `contracts:build`
@@ -209,6 +275,7 @@ Environment, for the deploy and smoke scripts:
 | - | - |
 | `AEVUM_BATCH_PAY`, `AEVUM_SHIELD_POOL` | contract ids, printed by `contracts:deploy` |
 | `AEVUM_FEE_BPS`, `AEVUM_MAX_FEE_BPS` | batch fee at construction (default 30 bps, cap 200 bps) |
+| `AEVUM_DENOMINATIONS` | note sizes at construction, stroops, comma-separated (default `1000000,10000000,100000000`) |
 | `AEVUM_ASSET` | asset contract; defaults to Circle testnet USDC, derived from its issuer |
 | `SOROBAN_RPC_URL` | defaults to `https://soroban-testnet.stellar.org` |
 
@@ -236,6 +303,10 @@ BN254 points are serialised the way the host expects, which is Ethereum's uncomp
 is `be(x) ‖ be(y)` (64 bytes); G2 is `be(x.c1) ‖ be(x.c0) ‖ be(y.c1) ‖ be(y.c0)` (128 bytes) — note
 that snarkjs orders G2 coordinates as `[c0, c1]`, so the halves are swapped on the way in. `proof` is
 `{ a: G1, b: G2, c: G1 }`.
+
+Contract structs are ScMaps with symbol keys in canonical order, so `Spend` is
+`amount, nullifier_hash, proof, recipient, relayer, relayer_fee, root` and `Deposit` is
+`amount, commitment`.
 
 Notes are `be(32)` field elements throughout; a nullifier is stored under its own 32 bytes, and a
 gift message under the leaf it belongs to.
