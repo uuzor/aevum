@@ -1611,14 +1611,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "shield-pool"
-version = "0.1.0"
-dependencies = [
- "soroban-poseidon",
- "soroban-sdk",
-]
-
-[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1772,15 +1764,6 @@ dependencies = [
  "stellar-xdr",
  "thiserror",
  "wasmparser",
-]
-
-[[package]]
-name = "soroban-poseidon"
-version = "30.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96e2416091aa716067ae2fb1e1e375f4404d7939d27bf5f49ff5e421d5b39815"
-dependencies = [
- "soroban-sdk",
 ]
 
 [[package]]

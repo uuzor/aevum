@@ -22,6 +22,22 @@ export interface VenueSpec {
   asset: string
   /** Where the number comes from, so a reader can check it. */
   source: string
+  /**
+   * Audit reports on record for the protocol, newest first, from the Lumen Loop
+   * ecosystem export (audit data itself sourced from Soroban Security). Audits
+   * attach to a protocol, not to one pool: every Blend pool inherits Blend's.
+   * An empty list means none are on record, which is not the same as none done.
+   */
+  audits?: AuditRef[]
+  /** The project's own stated operating status, from the same export. */
+  projectStatus?: 'operating' | 'paused' | 'shut_down' | 'acquired' | 'became_another' | 'unknown'
+}
+
+export interface AuditRef {
+  auditor: string
+  /** Publication date, `YYYY-MM-DD`. */
+  date: string
+  url: string
 }
 
 export interface VenueQuote {

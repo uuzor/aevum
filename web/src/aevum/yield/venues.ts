@@ -40,6 +40,17 @@ const USDC: Record<VenueNetwork, string> = {
   testnet: 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA',
 }
 
+/**
+ * Audits are per protocol, so every pool of a protocol carries the same list.
+ * Sourced from the Lumen Loop ecosystem export, which takes audit records from
+ * Soroban Security; each entry links the report so it can be read, not trusted.
+ */
+const BLEND_AUDITS = [
+  { auditor: 'certora', date: '2025-01-14', url: 'https://sorobansecurity.com/report/10' },
+  { auditor: 'OtterSec', date: '2024-02-28', url: 'https://sorobansecurity.com/report/1' },
+  { auditor: 'certora', date: '2023-12-31', url: 'https://sorobansecurity.com/report/9' },
+]
+
 export const VENUES: VenueSpec[] = [
   {
     id: 'blend-fixed',
@@ -50,6 +61,8 @@ export const VENUES: VenueSpec[] = [
     contract: 'CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD',
     asset: USDC.mainnet,
     source: 'get_reserve(USDC) + get_config().bstop_rate',
+    audits: BLEND_AUDITS,
+    projectStatus: 'operating',
   },
   {
     id: 'blend-etherfuse',
@@ -60,6 +73,25 @@ export const VENUES: VenueSpec[] = [
     contract: 'CDMAVJPFXPADND3YRL4BSM3AKZWCTFMX27GLLXCML3PD62HEQS5FPVAI',
     asset: USDC.mainnet,
     source: 'get_reserve(USDC) + get_config().bstop_rate',
+    audits: BLEND_AUDITS,
+    projectStatus: 'operating',
+  },
+  {
+    // The only Stellar USDC venue paying a real rate at the time of writing
+    // (~3.0% APY at 66% utilisation). Admin is the YieldBlox DAO contract, so
+    // the pool is governed by a vote rather than by a single key — and the
+    // index records no audit and no stated status for it. Both belong on screen
+    // next to the rate, which is why they are here.
+    id: 'blend-yieldblox',
+    label: 'YieldBlox · USDC/EURC pool',
+    protocol: 'Blend v2 (YieldBlox DAO)',
+    network: 'mainnet',
+    kind: 'lending',
+    contract: 'CCCCIQSDILITHMM7PBSLVDT5MISSY7R26MNZXCX4H7J5JQ5FPIYOGYFS',
+    asset: USDC.mainnet,
+    source: 'get_reserve(USDC) + get_config().bstop_rate',
+    audits: [],
+    projectStatus: 'unknown',
   },
   {
     id: 'precept-usdc',
@@ -70,6 +102,7 @@ export const VENUES: VenueSpec[] = [
     contract: 'CDOU4OEOBWACSNAH7T72IAR4JXJDNS4ZFVHT7TWILVKVBOR3DZT3VSK2',
     asset: USDC.mainnet,
     source: 'get_reserve(USDC) + get_config().bstop_rate',
+    audits: [],
   },
   {
     id: 'defindex-blend-usdc',
@@ -80,6 +113,11 @@ export const VENUES: VenueSpec[] = [
     contract: 'CDB2WMKQQNVZMEBY7Q7GZ5C7E7IAFSNMZ7GGVD6WKTCEWK7XOIAVZSAP',
     asset: USDC.mainnet,
     source: 'get_assets() — answers nothing, the vault is not initialised',
+    audits: [
+      { auditor: 'Runtime Verification', date: '2026-07-03', url: 'https://sorobansecurity.com/report/100' },
+      { auditor: 'OtterSec', date: '2025-03-17', url: 'https://sorobansecurity.com/report/43' },
+    ],
+    projectStatus: 'operating',
   },
   {
     id: 'blend-testnet',
@@ -90,6 +128,8 @@ export const VENUES: VenueSpec[] = [
     contract: 'CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF',
     asset: USDC.testnet,
     source: 'get_reserve(USDC) + get_config().bstop_rate',
+    audits: BLEND_AUDITS,
+    projectStatus: 'operating',
   },
 ]
 

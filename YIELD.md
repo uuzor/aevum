@@ -8,21 +8,60 @@ then reads every venue and prints what each one actually said.
 
 Read on 2026-12-16 from `get_reserve(USDC)` on each pool, through the model below:
 
-| Venue | Network | Supply APY | Utilisation | Supplied | Free to withdraw |
+| Venue | Supply APY | Utilisation | Supplied | Free to withdraw | Audits on record |
 | - | - | - | - | - | - |
-| Blend · Fixed pool | mainnet | **0.0009%** | 0.18% | 11,528,665 | 11,507,491 |
-| Blend · Etherfuse pool | mainnet | **0.0452%** | 15.04% | 5,475 | 4,652 |
-| Precept · XLM/USDC | mainnet | **0.0000%** | 0.01% | 50,728 | 50,724 |
-| DeFindex · Blend USDC vault | mainnet | unavailable | — | — | — |
-| Blend · TestnetV2 | testnet | unavailable | — | — | — |
+| **YieldBlox** · USDC/EURC | **3.0342%** | 65.85% | 50,787 | 17,345 | none |
+| Blend · Etherfuse | 0.0452% | 15.04% | 5,475 | 4,652 | 3 (Blend) |
+| Blend · Fixed | 0.0008% | 0.18% | 11,522,002 | 11,500,828 | 3 (Blend) |
+| Precept · XLM/USDC | 0.0000% | 0.01% | 50,766 | 50,763 | none |
+| DeFindex · Blend USDC vault | unavailable | — | — | — | 2 |
 
-**There is no yield to route on Stellar right now.** The best USDC rate is 4.5 bps on a pool holding
-$5,475. Blend's Fixed pool holds $11.5M and has $21k of debt, so it pays a rounding error; Precept has
-$50k supplied and $4 borrowed. Lending yield is `borrowRate × utilisation`, and utilisation is
-approximately zero everywhere.
+**There is exactly one real rate on Stellar USDC, and it is 300 bps wide.** YieldBlox's pool pays
+3.03% because it is 66% utilised — it has borrowers. Blend's $11.5M pool pays nothing because it has
+$21k of debt. That is the whole of the yield market: `borrowRate × utilisation`, and one pool is
+the only one with utilisation.
 
-That is not a bug in the reading — it is what the chain says, and it is the single most important
-fact about this feature. A router built on these numbers would move nothing, correctly.
+The spread is the product. A router that moves idle USDC from Blend Fixed (0.0008%) to YieldBlox
+(3.0342%) captures 299 bps, and `npm run yield:smoke` now plans exactly that:
+
+```
+targets blend-yieldblox 600.00
+move 600.00 idle → blend-yieldblox (299 bps, the best that clears the policy)
+note 400 stays idle: every eligible venue is at its concentration or liquidity cap
+skip blend-fixed: 0 bps is below the 25 bps floor
+```
+
+Three things about that venue belong on screen next to the rate, and are: it holds $50k, so a
+$100k deposit moves the rate and the exit; the ecosystem index records **no audit** for YieldBlox and
+**no stated operating status**; and its admin is the YieldBlox DAO contract, so changes are governed
+by a vote rather than by one key. High yield on a thin, unaudited, status-unknown pool is the exact
+shape of a venue that deserves a warning label rather than a ranking.
+
+## Where the venue list comes from
+
+The list is no longer assembled from blog posts. `lumenloop/stellar-ecosystem-db` is a generated
+export of the Stellar ecosystem: **998 projects**, 749 of them SCF-funded, 43 with a
+`contracts/<slug>.yaml` file of Soroban addresses, and audit records for 58 projects (87 reports,
+sourced from Soroban Security), plus a stated `status` per project.
+
+It found three things this file had wrong or missing:
+
+- **YieldBlox's pool** (`CCCCIQSD…`), the only venue paying a real rate. It was in the index as
+  "Blend Pool"; the admin address resolves to the YieldBlox DAO contract, which is how it got named.
+- **Eight Blend pools**, not the two I had probed. Seven hold no USDC; the eighth is the one above.
+- **AXIS's DEX** (`CDEXKHTL…AXIS`) and **XOXNO's eight contracts** (controller, position NFT, central
+  pool, swap and price aggregators, oracle adapter) — both had been written off as unreachable.
+  AXIS answers `config()` (min trade 0.2, 80 XLM listing fee, oracle `CCRVIC2R…`); XOXNO's central
+  pool answers `get_reserves` with `InvalidAction` for my argument, so it is initialised and the ABI
+  is wrong, not the contract.
+
+It also confirmed what was already suspected: **all six DeFindex vaults** answer
+`Error(WasmVm, MissingValue)` on `total_supply`, not just the USDC/Blend one.
+
+How to use it honestly: the repository is regenerated on every export, so it is a **discovery
+source, not a runtime dependency**. Addresses and audit facts are copied into `venues.ts` with a
+source link; the id is re-probed on chain before it is trusted. The audit list is a list of reports,
+not a verdict — `risk.ts` says so in the label itself.
 
 ## The venue matrix, opened one by one
 

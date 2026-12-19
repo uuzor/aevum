@@ -92,6 +92,41 @@ export function riskLabels(quote: VenueQuote): RiskLabel[] {
     })
   }
 
+  // The index records audits per protocol; an empty list means none on record,
+  // which is not proof that none happened — so the wording claims only that.
+  const audits = quote.venue.audits ?? []
+  if (audits.length === 0) {
+    labels.push({
+      id: 'unaudited',
+      level: 'warn',
+      fact: 'no audit report is on record for this protocol',
+      consequence: 'the code holding the money has not been publicly reviewed as far as the ecosystem index knows',
+    })
+  } else {
+    labels.push({
+      id: 'audited',
+      level: 'info',
+      fact: `${audits.length} audit report${audits.length === 1 ? '' : 's'} on record, latest ${audits[0]?.auditor} ${audits[0]?.date}`,
+      consequence: 'an audit is a snapshot of one commit, not a guarantee — check the date against the deployed wasm',
+    })
+  }
+
+  if (quote.venue.projectStatus === 'unknown' || quote.venue.projectStatus === undefined) {
+    labels.push({
+      id: 'status-unknown',
+      level: 'warn',
+      fact: 'the team has not stated an operating status',
+      consequence: 'if the project stops maintaining the pool, the rate stays quotable while the exit narrows',
+    })
+  } else if (quote.venue.projectStatus !== 'operating') {
+    labels.push({
+      id: 'not-operating',
+      level: 'danger',
+      fact: `the project is listed as ${quote.venue.projectStatus.replace('_', ' ')}`,
+      consequence: 'do not route new money here',
+    })
+  }
+
   if (quote.venue.kind === 'vault') {
     labels.push({
       id: 'wrapped',
