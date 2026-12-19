@@ -267,6 +267,19 @@ pnpm refuses to relink it.
 - The Rust toolchain is not part of the Node install. If `cargo` is missing, the contract cannot be
   built or tested, and that is a toolchain gap, not a code failure.
 
+## Vault contract
+- `contracts/vault` — deposit/withdraw/rebalance/fees, 17 tests, wasm builds at ~36KB.
+- NAV is tracked `Idle` + venue `value_of`, never `token.balance(this)`: that is what defeats the
+  donation/inflation attack, and the test asserts it.
+- `rebalance` is permissionless and atomic: it executes the list then re-checks buffer,
+  concentration, venue capacity and APR floor, reverting the whole list if any invariant breaks.
+- Fees mint shares (management per second on NAV, performance above a persisted high-water mark).
+  No `upgrade`, no `sweep`, no `withdraw_to` — the admin can only change policy.
+- Venue interface: `deposit/withdraw/value_of/capacity/supply_apr`. The vault pre-authorises a
+  venue's withdraw with `authorize_as_current_contract`, because the vault is a contract earlier in
+  the call stack; deposits need no auth escalation (vault transfers, venue verifies its balance).
+- Missing: the Blend adapter (submit + Request), and its proof is a small real position on mainnet.
+
 ## Vault (tiers)
 - `VAULT.md` is the spec: three vaults over one Blend-family adapter, differing only in policy.
 - Measured 2026-12-16: only four USDC venues are quotable — Blend Fixed 0.0008% ($11.5M free),

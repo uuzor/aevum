@@ -113,3 +113,66 @@ schedule on chain.
 
 Until one of those happens, the tiers differ in risk far more than in return, and the honest screen
 shows that rather than hiding it behind a blended number.
+
+## The contract
+
+`contracts/vault`, one wasm, 17 tests. `npm run contracts:test` runs them beside batch-pay's 11.
+
+```rust
+initialize(admin, treasury, token, policy)
+deposit(from, amount) -> shares
+withdraw(from, to, shares) -> assets
+rebalance(moves: Vec<Move>)        // permissionless
+set_policy(policy)                 // admin only
+total_assets() / total_shares() / shares_of(addr) / price_per_share() / venue_value(venue)
+policy() / token() / treasury()
+```
+
+The policy is the product:
+
+```rust
+Policy {
+  max_per_venue_bps,   // concentration: most of NAV one venue may hold
+  buffer_bps,          // least of NAV that must stay liquid for payouts
+  min_apy_bps,         // a deposit into a venue is refused below this
+  mgmt_bps, perf_bps,  // fees, in shares, zero at launch
+  venues,              // the allowlist — membership is the tier
+}
+```
+
+### Four decisions worth knowing
+
+**Nothing trusts the token balance.** NAV is a tracked `Idle` figure plus each venue's
+`value_of`, never `balance_of(this)`. That is what makes the share price unmanipulable: tokens sent
+to the contract directly are surplus no share is priced against, so the classic donation attack
+against a fresh vault buys the attacker exactly nothing. The test asserts it — a 10,000 USDC
+donation, and the next depositor still gets shares at 1:1.
+
+**Rebalancing is permissionless and atomic.** `rebalance` executes the list, then checks the whole
+result: buffer ≥ `buffer_bps`, every venue ≤ `max_per_venue_bps` of NAV, every venue ≤ its own
+reported `capacity()`, and every venue funded is paying ≥ `min_apy_bps`. A list that leaves the
+vault outside its policy reverts entirely. Anyone can crank; nobody can redirect.
+
+**Venues answer five questions.** `deposit`, `withdraw`, `value_of`, `capacity`, `supply_apr`. The
+adapter owns the venue-specific math — a Blend pool's capacity is a share of supply bounded by what
+is not lent out — so the vault stays generic and the number stays where someone can check it. One
+Blend adapter covers all four USDC venues.
+
+**Fees are shares, never principal.** Management fee accrues per second on NAV; performance fee is
+charged only above a high-water mark seeded at 1.0 and persisted on first observation. Both mint
+shares to the treasury. Nothing transfers principal out, because that is how a vault's books stop
+matching its NAV.
+
+### What it deliberately does not have
+
+No `upgrade`, no `sweep`, no `withdraw_to`. The admin can change the policy and nothing else — a
+policy that names a malicious venue still cannot move money without a `rebalance` that satisfies
+every invariant above. When the vault needs upgrading it gets a new deployment and a migration, not
+a key that can rewrite the rules.
+
+### What is still missing
+
+The **Blend adapter**. The vault is proven against a mock that behaves; the adapter is the piece that
+talks to `submit` and a `Request`, and it needs a live position on Blend Fixed to be trusted. That is
+the next commit, and the test for it is a real deposit of a small amount on mainnet, read back
+through `value_of`.
