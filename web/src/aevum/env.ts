@@ -32,11 +32,22 @@ export interface AquaEnv {
 
 export type SwapEnginePreference = 'best' | 'aquarius' | 'sdex'
 
+export interface VaultEnv {
+  /**
+   * The yield vault contract, `C…`. `null` turns the Earn tab into an
+   * explanation instead of a balance — better than a number that is not real.
+   */
+  address: string | null
+  /** Soroban RPC, which is not Horizon: contract reads and writes need it. */
+  rpcUrl: string
+}
+
 export interface AppEnv {
   apiUrl: string
   horizonUrl: string
   networkPassphrase: string
   usdc: StellarAsset
+  vault: VaultEnv
   cavos: CavosEnv
   aqua: AquaEnv
   /**
@@ -73,6 +84,15 @@ function validateAsset(code: string | undefined, issuer: string | undefined): St
     throw new Error(`NEXT_PUBLIC_USDC_ISSUER is not a G... address: ${resolvedIssuer}`)
   }
   return { code: code?.trim() || 'USDC', issuer: resolvedIssuer }
+}
+
+function validateContract(raw: string | undefined, name: string): string | null {
+  const value = raw?.trim() ?? ''
+  if (value === '') return null
+  if (!/^C[A-Z2-7]{55}$/.test(value)) {
+    throw new Error(`${name} is not a C... contract id: ${value}`)
+  }
+  return value
 }
 
 function validateCollector(raw: string | undefined): string | null {
@@ -118,6 +138,14 @@ export const env: AppEnv = {
     appId: process.env.NEXT_PUBLIC_CAVOS_APP_ID?.trim() || null,
     appSalt: process.env.NEXT_PUBLIC_CAVOS_APP_SALT?.trim() || 'aevum-pay',
     network: process.env.NEXT_PUBLIC_CAVOS_NETWORK?.trim() === 'mainnet' ? 'mainnet' : 'testnet',
+  },
+  vault: {
+    address: validateContract(process.env.NEXT_PUBLIC_VAULT_ADDRESS, 'NEXT_PUBLIC_VAULT_ADDRESS'),
+    rpcUrl: validateUrl(
+      'NEXT_PUBLIC_SOROBAN_RPC_URL',
+      process.env.NEXT_PUBLIC_SOROBAN_RPC_URL,
+      'https://soroban-testnet.stellar.org',
+    ),
   },
   aqua: {
     collector: validateCollector(process.env.NEXT_PUBLIC_AQUA_FEE_COLLECTOR),

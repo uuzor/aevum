@@ -12,16 +12,22 @@ import { toDecimalString } from '../money'
 import { assertAmount, assemble, type BuildContext } from './build'
 
 /** A plain new account, funded from the signer's XLM. */
+/** The operation on its own, for callers putting several in one transaction. */
+export function createAccountOperation(input: {
+  destination: string
+  startingBalance: bigint
+}): xdr.Operation {
+  assertAmount(input.startingBalance, 'startingBalance')
+  return Operation.createAccount({
+    destination: input.destination,
+    startingBalance: toDecimalString(input.startingBalance),
+  }) as xdr.Operation
+}
+
 export function buildCreateAccount(
   input: BuildContext & { destination: string; startingBalance: bigint },
 ): string {
-  assertAmount(input.startingBalance, 'startingBalance')
-  return assemble(input, [
-    Operation.createAccount({
-      destination: input.destination,
-      startingBalance: toDecimalString(input.startingBalance),
-    }),
-  ] as xdr.Operation[])
+  return assemble(input, [createAccountOperation(input)])
 }
 
 /**

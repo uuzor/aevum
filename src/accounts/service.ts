@@ -33,6 +33,7 @@ import {
   assertLimits,
   ceilingFor,
   decidePayout,
+  resolveAssetId,
   round2,
   usdValue,
 } from './limits.ts'
@@ -135,7 +136,12 @@ export interface AccountService {
     spentTodayUsd: number
     remainingTodayUsd: number
     limits: AccountLimits
-    ceiling: CeilingSpec
+    ceiling: {
+      perTransactionUsd: number
+      dailyUsd: number
+      hourlyCount: number
+      assets: string[]
+    }
   }>
   roleOf(actor: string, accountId: string): Promise<AccountRole | null>
 }
@@ -194,7 +200,7 @@ export function createAccountService(deps: AccountServiceDeps): AccountService {
       child.owner_address,
       walletId,
       {
-        assetId: input.assetId,
+        assetId: resolveAssetId(input.assetId),
         amount: input.amount,
         recipientAddress: input.recipientAddress,
       },
@@ -341,15 +347,18 @@ export function createAccountService(deps: AccountServiceDeps): AccountService {
       }
       assertLimits(merged)
 
-      await upsertLimits(db, { accountId, ...merged })
-
       // The vendor ceiling is what actually holds, so a limit change has to reach
-      // it too. That is a policy write, so it queues for approval.
+      // it too. That is a policy write, so it queues for approval. It goes first:
+      // if the vendor refuses, our own row is untouched and the two still agree.
+      // A ceiling left loose is the safe direction, a limit that reads saved
+      // while nothing changed is not.
       if (deps.ceilings !== undefined) {
         for (const child of await listAccountWallets(db, accountId)) {
           await deps.ceilings.request(child.wallet_id, ceilingFor(merged))
         }
       }
+
+      await upsertLimits(db, { accountId, ...merged })
 
       return view(account, actor)
     },
@@ -447,7 +456,14 @@ export function createAccountService(deps: AccountServiceDeps): AccountService {
         spentTodayUsd: round2(state.spentTodayUsd),
         remainingTodayUsd: round2(Math.max(0, state.limits.dailyUsd - state.spentTodayUsd)),
         limits: state.limits,
-        ceiling: state.ceiling,
+        // The ceiling as a person reads it. The key id it pins is the vendor's
+        // business and stays out of a response the browser can see.
+        ceiling: {
+          perTransactionUsd: state.ceiling.perTransactionUsd,
+          dailyUsd: state.ceiling.dailyUsd,
+          hourlyCount: state.ceiling.hourlyCount,
+          assets: state.ceiling.assets,
+        },
       }
     },
 

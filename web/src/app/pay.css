@@ -2537,3 +2537,425 @@
   height: 17px;
   accent-color: var(--pay-accent);
 }
+
+/* ---------- family: a shared wallet and the policy around it ---------- */
+
+.fam-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.fam-name {
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  margin-top: 2px;
+}
+
+.fam-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fam-spent {
+  margin-top: 18px;
+  color: var(--pay-ink);
+}
+
+.fam-spent b {
+  font-size: 34px;
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+
+.fam-meter {
+  height: 6px;
+  margin-top: 10px;
+  border-radius: 999px;
+  background: var(--pay-surface-3);
+  overflow: hidden;
+}
+
+.fam-meter span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--pay-accent);
+  transition: width var(--t-base) var(--ease-out);
+}
+
+.fam-meter span.hot {
+  background: var(--pay-warn);
+}
+
+.fam-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--pay-line);
+}
+
+.fam-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fam-stats b {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.fam-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.fam-card-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.fam-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.fam-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--pay-line);
+}
+
+.fam-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.fam-row > div:not(.fam-row-end) {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.fam-row b {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.fam-row .pay-sub {
+  font-size: 12px;
+}
+
+.fam-row-end {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.fam-mono {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  letter-spacing: -0.02em;
+}
+
+.fam-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--pay-surface-3);
+  color: var(--pay-sub);
+  white-space: nowrap;
+}
+
+.fam-tag.good {
+  color: var(--pay-up);
+  background: color-mix(in srgb, var(--pay-up) 14%, transparent);
+}
+
+.fam-tag.wait {
+  color: var(--pay-warn);
+  background: color-mix(in srgb, var(--pay-warn) 14%, transparent);
+}
+
+.fam-tag.owner {
+  color: var(--pay-info);
+  background: color-mix(in srgb, var(--pay-info) 14%, transparent);
+}
+
+.fam-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fam-you {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--pay-sub);
+}
+
+.fam-req {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--pay-line);
+}
+
+.fam-req:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.fam-req-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fam-req-top > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.fam-req-top b {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.fam-req-top .pay-sub {
+  font-size: 12px;
+}
+
+.fam-req-why {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: var(--pay-surface-2);
+  color: var(--pay-sub);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.fam-req-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.fam-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--pay-line);
+  background: var(--pay-surface-3);
+  color: var(--pay-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  transition: transform var(--t-press), filter var(--t-press), opacity var(--t-press);
+}
+
+.fam-act:active {
+  transform: scale(0.97);
+}
+
+.fam-act.good {
+  border-color: transparent;
+  background: var(--pay-accent);
+  color: var(--pay-accent-ink);
+}
+
+/* Deny is a destructive action, so it reads as text rather than competing
+   with the one button that should be pressed. */
+.fam-act.danger {
+  border-color: transparent;
+  background: transparent;
+  color: var(--pay-down);
+}
+
+.fam-act.danger:hover {
+  background: color-mix(in srgb, var(--pay-down) 12%, transparent);
+}
+
+.fam-act:disabled {
+  opacity: 0.5;
+}
+
+.fam-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 12px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px dashed var(--pay-line);
+  color: var(--pay-sub);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fam-add.inline {
+  margin-top: 0;
+  height: 32px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+.fam-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.fam-assets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.fam-asset {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--pay-surface-2);
+  border: 1px solid var(--pay-line);
+  color: var(--pay-sub);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background var(--t-press), color var(--t-press), border-color var(--t-press);
+}
+
+.fam-asset.on {
+  background: var(--pay-surface-3);
+  border-color: var(--pay-faint);
+  color: var(--pay-ink);
+}
+
+.fam-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.fam-amount {
+  height: 56px;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.pay-sheet .pay-field {
+  margin-top: 12px;
+}
+
+.fam-preview {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--pay-surface-2);
+  color: var(--pay-sub);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.fam-preview.allowed {
+  color: var(--pay-up);
+  background: color-mix(in srgb, var(--pay-up) 12%, transparent);
+}
+
+.fam-preview.approval_required {
+  color: var(--pay-warn);
+  background: color-mix(in srgb, var(--pay-warn) 12%, transparent);
+}
+
+.fam-preview.refused {
+  color: var(--pay-down);
+  background: color-mix(in srgb, var(--pay-down) 12%, transparent);
+}
+
+.fam-error {
+  margin-top: 10px;
+  color: var(--pay-down);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.fam-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 0 2px;
+  text-align: center;
+}
+
+.fam-done-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+}
+
+.fam-done-mark.paid {
+  color: var(--pay-up);
+  background: color-mix(in srgb, var(--pay-up) 16%, transparent);
+}
+
+.fam-done-mark.waiting {
+  color: var(--pay-warn);
+  background: color-mix(in srgb, var(--pay-warn) 16%, transparent);
+}
+
+@media (max-width: 560px) {
+  .fam-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .fam-pair {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Six destinations now, so the pill shares its width instead of overflowing. */
+.pay-tabs {
+  max-width: calc(100vw - 20px);
+}
+
+.pay-tabs a {
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
+}

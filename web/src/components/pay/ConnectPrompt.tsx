@@ -2,7 +2,7 @@
 
 import { useCavosAdapter } from "@/aevum/wallet/useCavosAdapter";
 import { useCavosSession } from "@/aevum/wallet/useCavosSession";
-import { shortAddress } from "@/lib/pay/format";
+import { shortAddress } from "@/aevum/format";
 import { ConnectWalletButton } from "./ConnectWalletButton";
 import { InfoIcon } from "./icons";
 

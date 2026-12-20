@@ -4,7 +4,7 @@
  * Reads from the chain. All keyed by address, so switching wallets never shows
  * the previous account's balance — the most expensive bug class in a wallet app.
  */
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { loadAccount, type AccountState } from "../stellar/account";
 import { getFeeStats, getLatestLedger } from "../stellar/fees";
 import { server } from "../stellar/horizon";
@@ -21,6 +21,26 @@ export function useAccount(address: string | null) {
     // Balances change without us: another device, an incoming payment, a ramp
     // deposit landing. Polling beats a stale number the user acts on.
     refetchInterval: 15_000,
+  });
+}
+
+/**
+ * The same read as `useAccount`, for a list. A batch screen needs one row's
+ * state per recipient, and hooks cannot be called in a loop.
+ */
+export function useAccounts(addresses: (string | null)[]) {
+  const wanted = addresses.filter((address): address is string => address !== null);
+  return useQueries({
+    queries: wanted.map((address) => ({
+      queryKey: queryKeys.account(address),
+      queryFn: () => loadAccount(address),
+      enabled: true,
+      refetchInterval: 15_000,
+    })),
+    combine: (results) => ({
+      byAddress: new Map(wanted.map((address, index) => [address, results[index]?.data ?? null])),
+      isPending: results.some((result) => result.isPending),
+    }),
   });
 }
 

@@ -21,6 +21,10 @@ export interface StellarNetworkConfig {
   horizonUrl: string
   networkPassphrase: string
   usdc: { code: string; issuer: string }
+  /** Soroban RPC, for the contracts. Horizon cannot read or write them. */
+  sorobanRpcUrl: string
+  /** The yield vault on this network, or `null` where none is deployed. */
+  vault: string | null
   /** False while the API cannot tell this network's rows from the other's. */
   enabled: boolean
 }
@@ -35,6 +39,8 @@ export const STELLAR_NETWORKS: Record<StellarNetwork, StellarNetworkConfig> = {
     horizonUrl: env.horizonUrl,
     networkPassphrase: env.networkPassphrase,
     usdc: env.usdc,
+    sorobanRpcUrl: env.vault.rpcUrl,
+    vault: env.vault.address,
     enabled: true,
   },
   mainnet: {
@@ -43,6 +49,10 @@ export const STELLAR_NETWORKS: Record<StellarNetwork, StellarNetworkConfig> = {
     horizonUrl: 'https://horizon.stellar.org',
     networkPassphrase: 'Public Global Stellar Network ; September 2015',
     usdc: { code: env.usdc.code, issuer: MAINNET_USDC_ISSUER },
+    sorobanRpcUrl: env.vault.rpcUrl,
+    // No mainnet vault is deployed, and a testnet contract id on mainnet would
+    // be a different contract or nothing at all.
+    vault: null,
     // Reads would work; writes would not. The API has no network column, so a
     // mainnet withdrawal and a testnet one are the same row to the server.
     enabled: false,

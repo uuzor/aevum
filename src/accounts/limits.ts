@@ -68,6 +68,20 @@ export function usdValue(assetId: string, amount: string): number | null {
   return null
 }
 
+/**
+ * Accepts either the vendor's asset id or a symbol. The app has no business
+ * knowing a vendor UUID, so a client sends `USDC` and the id is resolved here.
+ */
+export function resolveAssetId(assetId: string): string {
+  const raw = assetId.trim()
+  const usdc = process.env.FYSTACK_STELLAR_USDC_ASSET_ID?.trim()
+  const xlm = process.env.FYSTACK_STELLAR_XLM_ASSET_ID?.trim()
+  const symbol = raw.toUpperCase()
+  if (symbol === 'USDC' && usdc !== undefined && usdc !== '') return usdc
+  if (symbol === 'XLM' && xlm !== undefined && xlm !== '') return xlm
+  return raw
+}
+
 export function assetSymbol(assetId: string): string {
   const usdc = process.env.FYSTACK_STELLAR_USDC_ASSET_ID?.trim()
   const xlm = process.env.FYSTACK_STELLAR_XLM_ASSET_ID?.trim()

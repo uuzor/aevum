@@ -3,7 +3,7 @@
 import { useId } from "react";
 
 /**
- * A net-flow sparkline. Values are tUSD8 deltas; the line is drawn around zero,
+ * A net-flow sparkline. Values are USDC deltas; the line is drawn around zero,
  * so a week of spending reads as money going out, not as a price falling.
  */
 export function Sparkline({ values, height = 76 }: { values: number[]; height?: number }) {

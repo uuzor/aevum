@@ -6,13 +6,14 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { formatAmount, parseAmount } from "@/aevum/money";
 import { networkConfig, useStellarNetwork } from "@/aevum/network";
-import { useAccount, useFeeStats } from "@/aevum/queries/useChain";
-import { useSendPayment } from "@/aevum/queries/usePayments";
-import { MIN_ACCOUNT_BALANCE, nativeReserve, type AssetRef } from "@/aevum/stellar/account";
+import { useAccount, useAccounts, useFeeStats } from "@/aevum/queries/useChain";
+import { useSendBatch, useSendPayment } from "@/aevum/queries/usePayments";
+import { MAX_BATCH_RECIPIENTS, type BatchRecipient } from "@/aevum/stellar/batch";
+import { MIN_ACCOUNT_BALANCE, nativeReserve, sameAsset, type AssetRef } from "@/aevum/stellar/account";
 import { describeHorizonError } from "@/aevum/stellar/execute";
 import { WalletError } from "@/aevum/stellar/wallet";
 import { useCavosAdapter } from "@/aevum/wallet/useCavosAdapter";
-import { ArrowLeft } from "@/components/pay/icons";
+import { ArrowLeft, PlusIcon, TrashIcon } from "@/components/pay/icons";
 
 type Step = "token" | "address" | "amount" | "review" | "sent";
 
@@ -24,6 +25,16 @@ interface Token {
   balance: bigint;
 }
 
+/**
+ * One recipient. A single row is the ordinary send; two or more become one
+ * transaction with one operation each.
+ */
+interface Row {
+  id: string;
+  to: string;
+  raw: string;
+}
+
 /** Seven decimals is what Stellar carries; more than that is a typo, not a request. */
 const AMOUNT_SHAPE = /^\d*\.?\d{0,7}$/;
 const STEP_LABEL: Record<"token" | "address" | "amount", string> = {
@@ -32,6 +43,8 @@ const STEP_LABEL: Record<"token" | "address" | "amount", string> = {
   amount: "Step 3 of 3 · Amount",
 };
 
+const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+
 export default function SendPage() {
   const router = useRouter();
   const { adapter, address, isAuthenticated, openModal } = useCavosAdapter();
@@ -39,15 +52,20 @@ export default function SendPage() {
   const account = useAccount(isAuthenticated ? address : null);
   const fees = useFeeStats();
   const send = useSendPayment({ wallet: adapter, address });
+  const sendBatch = useSendBatch({ wallet: adapter, address });
 
   const [step, setStep] = useState<Step>("token");
   const [tokenKey, setTokenKey] = useState<string | null>(null);
-  const [to, setTo] = useState("");
-  const [raw, setRaw] = useState("");
+  const [rows, setRows] = useState<Row[]>([{ id: "r0", to: "", raw: "" }]);
+  const [nextId, setNextId] = useState(1);
   const [hash, setHash] = useState<string | null>(null);
   const [created, setCreated] = useState(false);
+  const [sentCount, setSentCount] = useState(1);
+  const [sentTotal, setSentTotal] = useState<bigint | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [memo, setMemo] = useState<string | null>(null);
+
+  const batch = rows.length > 1;
 
   // A scanned SEP-7 request or address arrives here as query parameters. Read
   // them on mount rather than through `useSearchParams`, because this page has
@@ -58,8 +76,9 @@ export default function SendPage() {
     const to = (params.get("to") ?? "").trim();
     const amountText = (params.get("amount") ?? "").trim();
     const memoText = (params.get("memo") ?? "").trim();
-    if (StrKey.isValidEd25519PublicKey(to)) setTo(to);
-    if (AMOUNT_SHAPE.test(amountText) && amountText !== "") setRaw(amountText);
+    if (StrKey.isValidEd25519PublicKey(to)) {
+      setRows([{ id: "r0", to, raw: AMOUNT_SHAPE.test(amountText) && amountText !== "" ? amountText : "" }]);
+    }
     if (memoText !== "") setMemo(memoText.slice(0, 28));
   }, []);
 
@@ -81,55 +100,152 @@ export default function SendPage() {
   const token = tokens.find((entry) => entry.key === tokenKey) ?? null;
   const fee = fees.data?.recommended;
 
-  // Native XLM has to keep the reserve and the fee behind it; a trustline asset does not.
+  const addressOf = (row: Row) => row.to.trim();
+  const isAddressOf = (row: Row) => StrKey.isValidEd25519PublicKey(addressOf(row));
+  const selfOf = (row: Row) => addressOf(row) === address;
+
+  // One destination read per distinct, valid, non-self row. Horizon is asked
+  // for every recipient before the review screen, because a payment to an
+  // unfunded address or one without a trustline fails only after signing.
+  const destinations = useAccounts(
+    rows.map((row) => (isAddressOf(row) && !selfOf(row) ? addressOf(row) : null)),
+  );
+
+  const amountOf = (row: Row): bigint | null => {
+    try {
+      return row.raw.trim() === "" ? null : parseAmount(row.raw);
+    } catch {
+      return null;
+    }
+  };
+
+  const opCount = batch ? Math.max(new Set(rows.map(addressOf).filter((to) => to !== "")).size, 1) : 1;
+
+  // Native XLM has to keep the reserve and the fee behind it; a trustline asset
+  // does not. The fee is per operation, so a batch reserves it once per row.
   const spendable =
     token === null
       ? undefined
       : token.asset === null
         ? (() => {
-            const held = token.balance - nativeReserve(account.data?.subentryCount ?? 0) - (fee ?? 0n);
+            const held =
+              token.balance -
+              nativeReserve(account.data?.subentryCount ?? 0) -
+              (fee ?? 0n) * BigInt(opCount);
             return held > 0n ? held : 0n;
           })()
         : token.balance;
 
-  const destination = to.trim();
-  const isAddress = StrKey.isValidEd25519PublicKey(destination);
-  const isSelf = isAddress && destination === address;
+  const rowError = (row: Row): string | null => {
+    const destination = addressOf(row);
+    if (destination === "") return null;
+    if (!StrKey.isValidEd25519PublicKey(destination)) {
+      return "A Stellar account is 56 characters and starts with G.";
+    }
+    if (destination === address) return "That is this wallet's own address.";
 
-  // An address that is not on the ledger cannot be paid: it has to be created
-  // with XLM first. Asking Horizon now is what turns that into copy instead of a
-  // signed transaction the network rejects with `op_no_destination`.
+    const amount = amountOf(row);
+    if (amount === null) return row.raw.trim() === "" ? null : "That is not an amount.";
+    if (amount <= 0n) return "Amount has to be greater than zero.";
+
+    const state = destinations.byAddress.get(destination) ?? null;
+    if (state === null) return null;
+    if (!state.exists) {
+      if (token !== null && token.asset !== null) {
+        return `Not on the ledger yet, so it cannot hold ${token.code} — send XLM first.`;
+      }
+      if (amount < MIN_ACCOUNT_BALANCE) return "A new account has to start with at least 1 XLM.";
+      return null;
+    }
+    if (
+      token !== null &&
+      token.asset !== null &&
+      !state.balances.some((entry) => sameAsset(entry.asset, token.asset) && entry.authorized)
+    ) {
+      return `No trustline for ${token.code} at this address.`;
+    }
+    return null;
+  };
+
+  const complete = (row: Row) => addressOf(row) !== "" && amountOf(row) !== null;
+
+  const batchTotal = rows.reduce((sum, row) => sum + (amountOf(row) ?? 0n), 0n);
+  const batchTooMuch = spendable !== undefined && batchTotal > spendable;
+  const batchReady =
+    batch &&
+    rows.every((row) => complete(row) && rowError(row) === null) &&
+    !batchTooMuch;
+
+  // The single-recipient flow keeps its own amount screen, so it reads row one.
+  const first = rows[0] as Row;
+  const destination = addressOf(first);
+  const raw = first.raw;
+  const isAddress = isAddressOf(first);
+  const isSelf = selfOf(first);
+
   const destinationAccount = useAccount(isAddress && !isSelf ? destination : null);
-  const destinationUnfunded = isAddress && destinationAccount.data?.exists === false;
+  const destinationUnfunded = isAddress && !isSelf && destinationAccount.data?.exists === false;
 
-  let amount: bigint | null = null;
-  try {
-    amount = raw.trim() === "" ? null : parseAmount(raw);
-  } catch {
-    amount = null;
-  }
-
-  const tooMuch = amount !== null && spendable !== undefined && amount > spendable;
+  const amount = amountOf(first);
+  const singleTooMuch = amount !== null && spendable !== undefined && amount > spendable;
   const createsAccount = destinationUnfunded && token !== null && token.asset === null;
   const cannotReceiveToken = destinationUnfunded && token !== null && token.asset !== null;
   const belowMinimum = createsAccount && amount !== null && amount > 0n && amount < MIN_ACCOUNT_BALANCE;
   const canReview =
-    isAddress && !isSelf && amount !== null && amount > 0n && !tooMuch && !belowMinimum && !cannotReceiveToken;
+    !batch &&
+    isAddress &&
+    !isSelf &&
+    amount !== null &&
+    amount > 0n &&
+    !singleTooMuch &&
+    !belowMinimum &&
+    !cannotReceiveToken;
 
   const explorer = `https://stellar.expert/explorer/${net.key === "mainnet" ? "public" : "testnet"}/tx/${hash ?? ""}`;
+
+  const update = (id: string, patch: Partial<Row>) =>
+    setRows((current) => current.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+
+  const addRow = () => {
+    if (rows.length >= MAX_BATCH_RECIPIENTS) return;
+    setRows((current) => [...current, { id: `r${nextId}`, to: "", raw: "" }]);
+    setNextId(nextId + 1);
+  };
+
+  const removeRow = (id: string) => {
+    setRows((current) => (current.length === 1 ? current : current.filter((row) => row.id !== id)));
+  };
 
   const back = () => {
     setError(null);
     if (step === "address") setStep("token");
     else if (step === "amount") setStep("address");
-    else if (step === "review") setStep("amount");
+    else if (step === "review") setStep(batch ? "address" : "amount");
     else router.push("/");
   };
 
   const submit = async () => {
-    if (adapter === null || amount === null || token === null) return;
+    if (adapter === null || token === null) return;
     setError(null);
     try {
+      if (batch) {
+        const recipients: BatchRecipient[] = rows.map((row) => ({
+          destination: addressOf(row),
+          amount: amountOf(row) ?? 0n,
+        }));
+        const result = await sendBatch.mutateAsync({
+          asset: token.asset,
+          recipients,
+          ...(memo === null ? {} : { memo }),
+        });
+        setHash(result.hash);
+        setCreated(result.created.length > 0);
+        setSentCount(result.paid.length);
+        setSentTotal(result.total);
+        setStep("sent");
+        return;
+      }
+      if (amount === null) return;
       const result = await send.mutateAsync({
         destination,
         asset: token.asset,
@@ -138,6 +254,8 @@ export default function SendPage() {
       });
       setHash(result.hash);
       setCreated(result.createdAccount);
+      setSentCount(1);
+      setSentTotal(amount);
       setStep("sent");
     } catch (cause) {
       setError(
@@ -148,6 +266,8 @@ export default function SendPage() {
     }
   };
 
+  const pending = send.isPending || sendBatch.isPending;
+  const stepLabel = step === "token" || step === "address" || step === "amount" ? STEP_LABEL[step] : null;
   const recipientHint =
     destination === ""
       ? null
@@ -157,7 +277,66 @@ export default function SendPage() {
           ? null
           : "A Stellar account is 56 characters and starts with G.";
 
-  const stepLabel = step === "token" || step === "address" || step === "amount" ? STEP_LABEL[step] : null;
+  const recipientRow = (row: Row, index: number) => {
+    const problem = rowError(row);
+    return (
+      <div key={row.id} style={{ marginTop: index === 0 ? 0 : 14 }}>
+        <div className="pay-field">
+          <label className="pay-eyebrow" htmlFor={`to-${row.id}`}>
+            {rows.length === 1 ? "Stellar address" : `Recipient ${index + 1}`}
+          </label>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <input
+              id={`to-${row.id}`}
+              className="pay-input"
+              value={row.to}
+              onChange={(event) => update(row.id, { to: event.target.value })}
+              placeholder="G… Stellar address"
+              spellCheck={false}
+              autoCapitalize="characters"
+              autoComplete="off"
+              autoFocus={index === 0}
+              aria-invalid={problem !== null}
+              style={{ flex: 1 }}
+            />
+            {rows.length > 1 && (
+              <button
+                type="button"
+                className="pay-ib"
+                aria-label={`Remove recipient ${index + 1}`}
+                style={{ width: 40, height: 40, flexShrink: 0 }}
+                onClick={() => removeRow(row.id)}
+              >
+                <TrashIcon size={16} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {batch && (
+          <div className="pay-entry" style={{ marginTop: 10 }}>
+            <span className="sym">{token?.code ?? ""}</span>
+            <input
+              inputMode="decimal"
+              value={row.raw}
+              onChange={(event) => {
+                const next = event.target.value.replace(/,/g, "").replace(/[^0-9.]/g, "");
+                if (AMOUNT_SHAPE.test(next)) update(row.id, { raw: next });
+              }}
+              placeholder="0.00"
+              aria-label={`Amount for recipient ${index + 1}`}
+            />
+          </div>
+        )}
+
+        {problem !== null && (
+          <p className="pay-hint bad" role="alert">
+            {problem}
+          </p>
+        )}
+      </div>
+    );
+  };
 
   return (
     <main className="pay-focus">
@@ -165,7 +344,7 @@ export default function SendPage() {
         <button
           type="button"
           className="pay-ib"
-          aria-label={step === "review" ? "Back to the amount" : step === "token" ? "Back to home" : "Back"}
+          aria-label={step === "review" ? "Back to the recipients" : step === "token" ? "Back to home" : "Back"}
           style={{ width: 40, height: 40, alignSelf: "flex-start" }}
           onClick={back}
         >
@@ -213,7 +392,7 @@ export default function SendPage() {
                     className="pay-row"
                     onClick={() => {
                       setTokenKey(entry.key);
-                      setRaw("");
+                      setRows((current) => current.map((row) => ({ ...row, raw: "" })));
                       setError(null);
                       setStep("address");
                     }}
@@ -242,38 +421,23 @@ export default function SendPage() {
             </div>
           </section>
         ) : step === "address" ? (
-          <section className="pay-card" aria-label="Recipient address">
+          <section className="pay-card" aria-label="Recipient addresses">
             <div className="pay-head">
               <h1>To</h1>
             </div>
             <div className="pay-eyebrow" style={{ marginBottom: 6 }}>
-              {stepLabel}
+              {batch ? `Paying ${rows.length} people · one transaction` : stepLabel}
             </div>
 
-            <div className="pay-field">
-              <label className="pay-eyebrow" htmlFor="to">
-                Stellar address
-              </label>
-              <input
-                id="to"
-                className="pay-input"
-                value={to}
-                onChange={(event) => setTo(event.target.value)}
-                placeholder="G… Stellar address"
-                spellCheck={false}
-                autoCapitalize="characters"
-                autoComplete="off"
-                autoFocus
-                aria-describedby={recipientHint === null ? undefined : "to-hint"}
-              />
-              {recipientHint !== null && (
-                <p className="pay-hint bad" id="to-hint">
-                  {recipientHint}
-                </p>
-              )}
-            </div>
+            {rows.map(recipientRow)}
 
-            {destinationUnfunded && (
+            {!batch && recipientHint !== null && (
+              <p className="pay-hint bad" id="to-hint">
+                {recipientHint}
+              </p>
+            )}
+
+            {!batch && destinationUnfunded && (
               <div className="pay-note-card" style={{ marginTop: 12 }}>
                 <p>
                   <b>New address.</b> It is not on the ledger yet, so it has to be created before anything can
@@ -282,20 +446,46 @@ export default function SendPage() {
               </div>
             )}
 
+            <div style={{ marginTop: 16 }}>
+              <button
+                type="button"
+                className="pay-ib"
+                style={{ width: "100%", height: 42, gap: 8 }}
+                onClick={addRow}
+                disabled={rows.length >= MAX_BATCH_RECIPIENTS}
+              >
+                <PlusIcon size={16} />
+                Add another recipient
+              </button>
+              {rows.length >= MAX_BATCH_RECIPIENTS && (
+                <p className="pay-flow-note" style={{ marginTop: 8 }}>
+                  {MAX_BATCH_RECIPIENTS} is the most one transaction carries here. Send this batch, then start
+                  another.
+                </p>
+              )}
+            </div>
+
             <div className="pay-acts">
               <button
                 type="button"
                 className="pay-btn blue"
                 style={{ gridColumn: "1 / -1" }}
-                disabled={!isAddress || isSelf}
+                disabled={batch ? !batchReady : !isAddress || isSelf}
                 onClick={() => {
                   setError(null);
-                  setStep("amount");
+                  setStep(batch ? "review" : "amount");
                 }}
               >
                 Continue
               </button>
             </div>
+
+            {batch && (
+              <p className="pay-flow-note" style={{ marginTop: 12 }}>
+                All {rows.length} payments go in one transaction and commit together. If one recipient cannot
+                receive, nothing is sent and no fee is spent.
+              </p>
+            )}
           </section>
         ) : step === "amount" && cannotReceiveToken && token !== null ? (
           <section className="pay-card" aria-label={`This address cannot receive ${token.code} yet`}>
@@ -304,9 +494,8 @@ export default function SendPage() {
               This address isn't on the ledger yet
             </h1>
             <p className="pay-sub" style={{ marginTop: 8 }}>
-              {destination.slice(0, 6)}…{destination.slice(-4)} has to exist before it can hold {token.code}, and
-              only an XLM payment can create it. Send at least 1 XLM first; {token.code} can follow once the
-              account is open.
+              {short(destination)} has to exist before it can hold {token.code}, and only an XLM payment can
+              create it. Send at least 1 XLM first; {token.code} can follow once the account is open.
             </p>
             <div className="pay-acts">
               <button
@@ -317,7 +506,7 @@ export default function SendPage() {
                   const native = tokens.find((entry) => entry.asset === null);
                   if (native !== undefined) {
                     setTokenKey(native.key);
-                    setRaw("");
+                    setRows((current) => current.map((row) => ({ ...row, raw: "" })));
                     setError(null);
                   }
                 }}
@@ -340,7 +529,7 @@ export default function SendPage() {
             </div>
 
             <p className="pay-row-note" style={{ marginBottom: 12 }}>
-              To {destination.slice(0, 6)}…{destination.slice(-4)}
+              To {short(destination)}
             </p>
 
             <div className="pay-entry">
@@ -350,7 +539,7 @@ export default function SendPage() {
                 value={raw}
                 onChange={(event) => {
                   const next = event.target.value.replace(/,/g, "").replace(/[^0-9.]/g, "");
-                  if (AMOUNT_SHAPE.test(next)) setRaw(next);
+                  if (AMOUNT_SHAPE.test(next)) update(first.id, { raw: next });
                 }}
                 placeholder="0.00"
                 autoFocus
@@ -358,12 +547,12 @@ export default function SendPage() {
               />
             </div>
 
-            <div className={`pay-hint${tooMuch || belowMinimum ? " bad" : ""}`}>
+            <div className={`pay-hint${singleTooMuch || belowMinimum ? " bad" : ""}`}>
               {spendable === undefined
                 ? "Reading your balance…"
                 : belowMinimum
                   ? "A new account has to start with at least 1 XLM."
-                  : tooMuch
+                  : singleTooMuch
                     ? "That is more than this wallet can spend."
                     : `Available ${formatAmount(spendable)} ${token.code}${token.asset === null ? " after the reserve" : ""}`}
             </div>
@@ -381,14 +570,17 @@ export default function SendPage() {
               {[5, 10, 25]
                 .filter((value) => spendable !== undefined && BigInt(value) * 10_000_000n <= spendable)
                 .map((value) => (
-                  <button key={value} type="button" onClick={() => setRaw(String(value))}>
+                  <button key={value} type="button" onClick={() => update(first.id, { raw: String(value) })}>
                     {value}
                   </button>
                 ))}
               <button
                 type="button"
                 disabled={spendable === undefined || spendable === 0n}
-                onClick={() => spendable !== undefined && setRaw(formatAmount(spendable, 7).replace(/,/g, ""))}
+                onClick={() =>
+                  spendable !== undefined &&
+                  update(first.id, { raw: formatAmount(spendable, 7).replace(/,/g, "") })
+                }
               >
                 Max
               </button>
@@ -410,16 +602,20 @@ export default function SendPage() {
             </div>
           </section>
         ) : step === "sent" ? (
-          <section className="pay-card" aria-label="Payment sent">
-            <div className="pay-eyebrow">{created ? "Account created" : "Sent"}</div>
+          <section className="pay-card" aria-label={batch ? "Payments sent" : "Payment sent"}>
+            <div className="pay-eyebrow">
+              {batch ? `${sentCount} payments sent` : created ? "Account created" : "Sent"}
+            </div>
             <div className="pay-amt" style={{ marginTop: 10 }}>
-              <span>{amount === null ? "" : formatAmount(amount)}</span>
+              <span>{sentTotal === null ? "" : formatAmount(sentTotal)}</span>
               <span className="tick">{token.code}</span>
             </div>
             <p className="pay-sub" style={{ marginTop: 8 }}>
-              {created
-                ? `The account at ${destination.slice(0, 6)}…${destination.slice(-4)} is on the ledger now and holds this XLM. It can receive other tokens from here on.`
-                : `On its way to ${destination.slice(0, 6)}…${destination.slice(-4)}. It is final once the ledger closes, which takes about five seconds.`}
+              {batch
+                ? `All ${sentCount} payments went out in one transaction. They are final once the ledger closes, about five seconds from now.`
+                : created
+                  ? `The account at ${short(destination)} is on the ledger now and holds this XLM. It can receive other tokens from here on.`
+                  : `On its way to ${short(destination)}. It is final once the ledger closes, which takes about five seconds.`}
             </p>
             {hash !== null && (
               <p className="pay-sub" style={{ marginTop: 10, wordBreak: "break-all" }}>
@@ -435,59 +631,105 @@ export default function SendPage() {
             </div>
           </section>
         ) : (
-          <section className="pay-card" aria-label="Review the payment">
+          <section className="pay-card" aria-label={batch ? "Review the payments" : "Review the payment"}>
             <div className="pay-head">
               <h1>Review</h1>
             </div>
 
-            <div className="pay-details">
-              <div className="d-row">
-                <span>To</span>
-                <b style={{ wordBreak: "break-all", textAlign: "right", fontSize: 12 }}>{destination}</b>
-              </div>
-              {createsAccount && (
-                <div className="d-row">
-                  <span>Operation</span>
-                  <b>Creates the account</b>
+            {batch ? (
+              <>
+                <div className="pay-list" style={{ marginBottom: 4 }}>
+                  {rows.map((row, index) => (
+                    <div className="pay-row" key={row.id} style={{ cursor: "default" }}>
+                      <div className="pay-row-main">
+                        <div className="pay-row-title">{short(addressOf(row))}</div>
+                        <div className="pay-row-note">Recipient {index + 1}</div>
+                      </div>
+                      <div className="pay-row-amt">
+                        <span className="a">{formatAmount(amountOf(row) ?? 0n)}</span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              )}
-              <div className="d-row">
-                <span>Amount</span>
-                <b>
-                  {amount === null ? "" : formatAmount(amount)} {token.code}
-                </b>
-              </div>
-              <div className="d-row">
-                <span>Network fee</span>
-                <b>{fee === undefined ? "reading…" : `${formatAmount(fee)} XLM`}</b>
-              </div>
-              <div className="d-row">
-                <span>Left after</span>
-                <b>
-                  {amount === null || spendable === undefined
-                    ? ""
-                    : `${formatAmount(spendable - amount)} ${token.code}`}
-                </b>
-              </div>
-              <div className="d-row">
-                <span>Network</span>
-                <b>Stellar {net.label}</b>
-              </div>
-            </div>
 
-            <p className="pay-flow-note" style={{ marginTop: 14 }}>
-              Signing is the last step. A Stellar payment cannot be recalled, and the fee is paid in XLM.
-            </p>
+                <div className="pay-details">
+                  <div className="d-row">
+                    <span>Total</span>
+                    <b>
+                      {formatAmount(batchTotal)} {token.code}
+                    </b>
+                  </div>
+                  <div className="d-row">
+                    <span>Network fee</span>
+                    <b>{fee === undefined ? "reading…" : `${formatAmount(fee * BigInt(opCount))} XLM`}</b>
+                  </div>
+                  <div className="d-row">
+                    <span>Left after</span>
+                    <b>{spendable === undefined ? "" : `${formatAmount(spendable - batchTotal)} ${token.code}`}</b>
+                  </div>
+                  <div className="d-row">
+                    <span>Network</span>
+                    <b>Stellar {net.label}</b>
+                  </div>
+                </div>
+
+                <p className="pay-flow-note" style={{ marginTop: 14 }}>
+                  One signature pays all {rows.length}. The transaction is atomic: if any recipient rejects the
+                  payment, none of them happen.
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="pay-details">
+                  <div className="d-row">
+                    <span>To</span>
+                    <b style={{ wordBreak: "break-all", textAlign: "right", fontSize: 12 }}>{destination}</b>
+                  </div>
+                  {createsAccount && (
+                    <div className="d-row">
+                      <span>Operation</span>
+                      <b>Creates the account</b>
+                    </div>
+                  )}
+                  <div className="d-row">
+                    <span>Amount</span>
+                    <b>
+                      {amount === null ? "" : formatAmount(amount)} {token.code}
+                    </b>
+                  </div>
+                  <div className="d-row">
+                    <span>Network fee</span>
+                    <b>{fee === undefined ? "reading…" : `${formatAmount(fee)} XLM`}</b>
+                  </div>
+                  <div className="d-row">
+                    <span>Left after</span>
+                    <b>
+                      {amount === null || spendable === undefined
+                        ? ""
+                        : `${formatAmount(spendable - amount)} ${token.code}`}
+                    </b>
+                  </div>
+                  <div className="d-row">
+                    <span>Network</span>
+                    <b>Stellar {net.label}</b>
+                  </div>
+                </div>
+
+                <p className="pay-flow-note" style={{ marginTop: 14 }}>
+                  Signing is the last step. A Stellar payment cannot be recalled, and the fee is paid in XLM.
+                </p>
+              </>
+            )}
 
             <div className="pay-acts">
               <button
                 type="button"
                 className="pay-btn blue"
                 style={{ gridColumn: "1 / -1" }}
-                disabled={send.isPending}
+                disabled={pending}
                 onClick={() => void submit()}
               >
-                {send.isPending ? "Waiting for your signature…" : "Confirm and sign"}
+                {pending ? "Waiting for your signature…" : batch ? `Sign once, pay ${rows.length}` : "Confirm and sign"}
               </button>
             </div>
 

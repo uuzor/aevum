@@ -120,6 +120,21 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AppDependencie
   })
 
   /**
+   * What a payout would do, without doing it. The send screen asks this before
+   * it submits, so the child is told "this needs approval" up front instead of
+   * after the money has already been judged.
+   */
+  app.post('/accounts/:id/preview', async (request) => {
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    const body = asObject(request.body)
+    return await accounts.preview(
+      session.address,
+      requireUuid((request.params as { id: string }).id),
+      { assetId: requiredString(body, 'assetId', 128), amount: requiredString(body, 'amount', 64) },
+    )
+  })
+
+  /**
    * The family path. Below the limit this pays at once and returns `executed`;
    * above it, it opens a request the owner has to approve. One route, because
    * the child should not have to know which case they are in.

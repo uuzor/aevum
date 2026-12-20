@@ -7,18 +7,25 @@ import { assertAmount, assemble, toAsset, type BuildContext } from './build'
 import { toDecimalString } from '../money'
 import type { AssetRef } from './account'
 
+/** The operation on its own, for callers putting several in one transaction. */
+export function paymentOperation(input: {
+  destination: string
+  asset: AssetRef | null
+  amount: bigint
+}): xdr.Operation {
+  assertAmount(input.amount, 'amount')
+  return Operation.payment({
+    destination: input.destination,
+    asset: toAsset(input.asset),
+    amount: toDecimalString(input.amount),
+  }) as xdr.Operation
+}
+
 /** A direct transfer: same asset in and out. */
 export function buildPayment(
   input: BuildContext & { destination: string; asset: AssetRef | null; amount: bigint },
 ): string {
-  assertAmount(input.amount, 'amount')
-  return assemble(input, [
-    Operation.payment({
-      destination: input.destination,
-      asset: toAsset(input.asset),
-      amount: toDecimalString(input.amount),
-    }),
-  ] as xdr.Operation[])
+  return assemble(input, [paymentOperation(input)])
 }
 
 /** Sends an exact amount of one asset, delivering at least `destMin` of another. */

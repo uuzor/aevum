@@ -74,9 +74,10 @@ A signature from a key that is not a signer of the claimed address is rejected.
 deployed on testnet, and the swap screen only prefers it when the user still receives more than the
 DEX would pay.
 
-**The screens.** Send, receive, swap, pay, activity, bank and settings are wired to the Stellar layer
-in `web/src/aevum/`. The `agents`, `market`, `request`, `checkout` and `setup` screens are still the
-earlier EVM prototype and do not talk to this API.
+**The screens.** Home, send, receive, swap, earn, pay, activity, bank and settings are all wired to
+the Stellar layer in `web/src/aevum/` — Horizon for balances and payments, Soroban RPC for the yield
+vault. There is no EVM code left: the earlier prototype's screens, store and dependencies were
+removed.
 
 ## Run it locally
 

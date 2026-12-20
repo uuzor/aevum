@@ -611,3 +611,24 @@ Real Postgres, real repositories, real arithmetic; only `withdraw`, `get` and `p
 stubbed. Note the vendor throttles our key with `429 2423 Too many failed API key requests` after
 a burst of 4xx responses, which breaks `custody:smoke` and `agents:smoke` for a few minutes. Space
 those two out.
+
+### Verifying the web app in a browser
+
+Load the app through the work host (`https://work-1-…/family`), never `http://127.0.0.1:12000`.
+Next blocks `/_next/*` dev resources for origins it does not know, so a `127.0.0.1` page serves the
+server-rendered HTML and then never hydrates. It looks exactly like a broken session: `useSession()`
+reads `null` forever because React never ran. The give-away is the dev log line
+`Blocked cross-origin request to Next.js dev resource /_next/hmr`.
+
+### A limit change reaches the vendor first
+
+`accounts.updateLimits` writes the vendor ceiling **before** `upsertLimits`, and the order is load
+bearing. The other way round, a vendor refusal (a throttle, a rejected policy) left the local row
+saved while nothing had changed, so the screen said 5 USD and the vendor still held 60. Failing
+first leaves both untouched; a ceiling left loose is the safe direction, a limit that reads saved
+and is not is not.
+
+Provider failures are mapped once, in `http/app.ts`: `retryable` integration errors become
+`503 PROVIDER_BUSY` and everything else `502 PROVIDER_ERROR`. The vendor's own wording stays in the
+logs — it is written for operators, and "Too many failed API key requests" is not a sentence to put
+in front of a parent.

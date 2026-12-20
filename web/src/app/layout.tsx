@@ -13,7 +13,7 @@ const applyTheme = `(function(){try{var s=localStorage.getItem("aevum-pay-theme"
 
 export const metadata: Metadata = {
   title: { default: "Aevum Pay", template: "%s · Aevum Pay" },
-  description: "Send, save and receive tUSD8 on QDay Aevum.",
+  description: "Send, save and earn USDC on Stellar.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

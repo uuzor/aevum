@@ -9,11 +9,11 @@ import { StellarNetworkSwitch } from "./StellarNetworkSwitch";
 import {
   ActivityIcon,
   HomeIcon,
-  KeyIcon,
-  SavingsIcon,
   ScanIcon,
   SettingsIcon,
   SwapIcon,
+  TrendIcon,
+  UsersIcon,
 } from "./icons";
 import { ScanSheet } from "./ScanSheet";
 import { ThemeToggle } from "./ThemeToggle";
@@ -22,10 +22,10 @@ type IconType = (props: { size?: number }) => ReactNode;
 
 const nav: { href: string; label: string; icon: IconType; exact?: boolean }[] = [
   { href: "/", label: "Home", icon: HomeIcon, exact: true },
+  { href: "/family", label: "Family", icon: UsersIcon },
   { href: "/swap", label: "Swap", icon: SwapIcon },
   { href: "/activity", label: "Activity", icon: ActivityIcon },
-  { href: "/agents", label: "Agents", icon: KeyIcon },
-  { href: "/savings", label: "Savings", icon: SavingsIcon },
+  { href: "/earn", label: "Earn", icon: TrendIcon },
   { href: "/settings", label: "Settings", icon: SettingsIcon },
 ];
 
@@ -65,9 +65,6 @@ export function PayShell({ children }: { children: ReactNode }) {
               {net.label} · {net.usdc.code}
             </span>
             <span>Balances read live from Horizon once you sign in</span>
-            <Link href="/docs" style={{ textDecoration: "underline", textUnderlineOffset: 3 }}>
-              Developer docs
-            </Link>
           </div>
         </aside>
 

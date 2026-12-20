@@ -231,7 +231,7 @@ async function main() {
     'reserve_snapshot',
     [],
     signer,
-  )) as bigint[]
+  )) as [bigint, bigint, bigint, bigint]
   const apr = (await read(adapter, 'supply_apr', [], signer)) as number
   const capacity = (await read(adapter, 'capacity', [], signer)) as bigint
   console.log(`  b_rate        ${bRate}`)
