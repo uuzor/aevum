@@ -632,3 +632,27 @@ Provider failures are mapped once, in `http/app.ts`: `retryable` integration err
 `503 PROVIDER_BUSY` and everything else `502 PROVIDER_ERROR`. The vendor's own wording stays in the
 logs — it is written for operators, and "Too many failed API key requests" is not a sentence to put
 in front of a parent.
+
+## Deploying to Vercel (two projects, two configs)
+
+`aevum-api` builds from the repository root and `aevum-web` builds from `web/`. Each project reads the
+`vercel.json` at its own root, so both files are load bearing:
+
+- The root `vercel.json` rewrites every path to `api/index.ts`. It belongs to the API.
+- `web/vercel.json` exists so the app does **not** inherit those rewrites. Without it, every page
+  answered `404 NOT_FOUND` at the edge while the build log looked perfect — the app was being
+  rewritten to `/api/index`, which is not in that project. It declares the framework and nothing else.
+
+Two more things that cost an afternoon:
+
+- **The Vercel entry has to wire what `src/server.ts` wires.** `registerAccountRoutes` returns early
+  when `deps.accounts` is undefined, so `api/index.ts` missing the account, payout-request, ceiling,
+  agent and funder services meant the whole family flow was a 404 in production and fine locally.
+  When a service is added to `src/server.ts`, add it to `api/index.ts` in the same commit.
+- **A silent transpile failure ships the previous function.** Every API build logged
+  `TS2688: Cannot find type definition file for 'node'` and then reused the function from its restored
+  build cache, so a deployment from a new commit served old routes. `@types/node` now sits in
+  `dependencies`, not `devDependencies`.
+
+`GET /health` returns the serving commit (`commit`, or `local` on a box). Check it before believing a
+deploy landed.
