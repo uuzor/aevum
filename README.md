@@ -206,17 +206,23 @@ Both projects are connected to this repository and build on every push: `main` i
 other branch is a preview. Deploying by hand still works and is the way to ship a change that is not
 committed yet.
 
-`vercel.json` at the repository root belongs to the API project. Deploy it from the root:
+`vercel.json` at the repository root belongs to the API project: it sends every path to
+`api/index.ts` and gives that function 30 seconds. Deploy it from the root:
 
 ```bash
 vercel deploy --prod            # aevum-api
 ```
 
-Deploy the app from `web/`, which has no `vercel.json` of its own:
+`web/vercel.json` belongs to the app and has to stay there. Without it the app inherits the root file,
+rewrites its pages to `/api/index`, and answers 404 on every path. It declares the framework and
+nothing else. Deploy the app from `web/`:
 
 ```bash
 cd web && vercel deploy --prod  # aevum-web
 ```
+
+Each project builds from Git with its root directory set, so the app reads `web/vercel.json` and the
+API reads the root one.
 
 Environment variables live in the Vercel projects, not in the repo. `AUTH_DOMAIN` is bound into every
 signed message, so it must match the origin the app is served from; `CORS_ORIGINS` allows that origin
