@@ -45,12 +45,12 @@
     "@fastify/cors": "^11.4.3",
     "@gaian-network/sdk": "^2.0.0",
     "@stellar/stellar-sdk": "^17.5.0",
+    "@types/node": "^26.6.12",
     "fastify": "^5.12.10",
     "jose": "^6.3.1",
     "pg": "^8.23.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "typescript": "^7.0.2"
   },
