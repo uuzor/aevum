@@ -14,6 +14,9 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { FastifyInstance } from 'fastify'
+import { createPayoutRequestService } from '../src/accounts/requests.ts'
+import { createAccountService } from '../src/accounts/service.ts'
+import { createAgentBudgetService } from '../src/agents/service.ts'
 import { loadAuthConfig } from '../src/auth/config.ts'
 import { createAuthService } from '../src/auth/service.ts'
 import { connect } from '../src/db/index.ts'
@@ -24,6 +27,8 @@ import { loadHttpConfig } from '../src/http/config.ts'
 import { createIntegrations } from '../src/integrations/index.ts'
 import { createProfileService } from '../src/profiles/service.ts'
 import { createRampService, loadRampConfig } from '../src/ramp/index.ts'
+import { createReserveFunder } from '../src/wallets/funder.ts'
+import { createCeilingService } from '../src/wallets/policy.ts'
 import { createWalletService } from '../src/wallets/service.ts'
 import type { WalletService } from '../src/wallets/service.ts'
 
@@ -49,13 +54,28 @@ async function boot(): Promise<Booted> {
     auth,
     kycCallbackUrl: loadRampConfig().kycCallbackUrl,
   })
-  const wallets = createWalletService({ db, fystack: integrations.fystack })
+  const ceilings = createCeilingService({
+    db,
+    fystack: integrations.fystack,
+    ...(process.env.FYSTACK_APPROVAL_GROUP_ID === undefined
+      ? {}
+      : { approvalGroupId: process.env.FYSTACK_APPROVAL_GROUP_ID }),
+  })
+  const funder = createReserveFunder({ db })
+  const wallets = createWalletService({ db, fystack: integrations.fystack, ceilings, funder })
+  const accounts = createAccountService({ db, wallets, ceilings })
+  const payoutRequests = createPayoutRequestService({ db, accounts })
+  const agents = createAgentBudgetService({ db, fystack: integrations.fystack })
   const app = buildApp({
     db,
     auth,
     profiles,
     ramp,
     wallets,
+    accounts,
+    payoutRequests,
+    ceilings,
+    agents,
     http: loadHttpConfig(),
     logger: true,
   })
