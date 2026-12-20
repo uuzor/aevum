@@ -24,13 +24,18 @@ technical spec in [Backend.md](Backend.md) — kept in sync with the code.
   built-in DEX or the Aquarius AMMs. Both quotes are shown net, so the route that pays more wins.
 - **Cash out to a bank.** Quote a payout to a local account, sign once, and the vendor sends fiat to
   the bank. Verified end to end (see [what is proven](#what-is-proven)).
+- **Pay several people at once.** One signature, one transaction, a row per recipient, and the fee
+  counted per operation so the total shown is the total spent.
+- **Share a wallet with a limit each.** A household or a team holds one wallet; every member gets a
+  role and a per-payout limit. Inside the limit a payment pays straight away, above it the owner is
+  asked first. Nobody approves their own request, and the vendor's ceiling stays the hard stop.
 - **Sign in without a password.** A Stellar signature, or an email through a Cavos embedded wallet
   that is created on the spot and never leaves the device.
 
 Businesses get the same rails with a treasury on top: Fystack MPC wallets, per-wallet limits enforced
-at the custodian, and saved payout accounts for repeat payouts. The shared-account model for teams
-(parent and child accounts, roles, approval limits) is designed and written up in
-[Fystack.md](Fystack.md); it is not built yet.
+at the custodian, and saved payout accounts for repeat payouts. The shared-account model — one parent
+account, members, roles, approval limits — is built and is the Family tab; the design behind it is in
+[Fystack.md](Fystack.md).
 
 ## Live
 
@@ -74,10 +79,10 @@ A signature from a key that is not a signer of the claimed address is rejected.
 deployed on testnet, and the swap screen only prefers it when the user still receives more than the
 DEX would pay.
 
-**The screens.** Home, send, receive, swap, earn, pay, activity, bank and settings are all wired to
-the Stellar layer in `web/src/aevum/` — Horizon for balances and payments, Soroban RPC for the yield
-vault. There is no EVM code left: the earlier prototype's screens, store and dependencies were
-removed.
+**The screens.** Home, send, receive, swap, earn, family, pay, activity, bank and settings are all
+wired to the Stellar layer in `web/src/aevum/` — Horizon for balances and payments, Soroban RPC for
+the yield vault. There is no EVM code left: the earlier prototype's screens, store and dependencies
+were removed.
 
 ## Run it locally
 
@@ -95,10 +100,12 @@ frontend is a pnpm workspace of its own under `web/`.
 
 ### Verification
 
-Seven smoke suites, all against the real vendor sandboxes:
+The smoke suites, all against the real vendor sandboxes:
 
 ```bash
 npm run auth:smoke            # sign-in, nonce replay, session lifetime
+npm run family:smoke          # shared accounts: roles, self-approval, ceiling, expiry, USD maths
+npm run accounts:smoke        # accounts, members and limits over HTTP
 npm run profiles:smoke        # username claims and reservations
 npm run wallets:smoke         # Fystack provisioning and withdrawals
 npm run ramp:smoke            # KYC gate, quote, order, verify, wallet linking (28 checks)
@@ -113,7 +120,7 @@ destination, amount and memo field by field, because that is the transaction tha
 
 ## The API
 
-Twenty-nine routes, no version prefix. `:id` is always our own UUID, scoped to the caller.
+Fifty routes, no version prefix. `:id` is always our own UUID, scoped to the caller.
 
 | Area | Routes |
 | - | - |
@@ -124,6 +131,7 @@ Twenty-nine routes, no version prefix. `:id` is always our own UUID, scoped to t
 | Ramp orders | `POST /ramp/quote`, `POST /ramp/sell/quote`, `POST /ramp/orders`, `POST /ramp/orders/:id/verify`, `GET /ramp/orders`, `GET /ramp/orders/:id` |
 | Banks and payouts | `GET /ramp/banks`, `POST /ramp/payout-accounts/verify`, `GET /ramp/payout-accounts`, `POST /ramp/payout-accounts`, `POST /ramp/payout-accounts/:id/default`, `DELETE /ramp/payout-accounts/:id` |
 | Wallets | `POST /wallets/provision`, `GET /wallets`, `POST /wallets/:id/withdraw`, `GET /wallets/:id/withdrawals/:withdrawalId` |
+| Shared accounts | `POST/GET /accounts`, `GET /accounts/:id`, `POST /accounts/:id/members`, `DELETE /accounts/:id/members/:memberId`, `PUT /accounts/:id/limits`, `POST /accounts/:id/wallets`, `POST /accounts/:id/wallets/:walletId/payouts`, `POST /accounts/:id/preview`, `POST/GET /accounts/:id/payout-requests`, `GET /accounts/:id/payout-requests/:requestId`, `POST /accounts/:id/payout-requests/:requestId/approve`, `POST /accounts/:id/payout-requests/:requestId/deny`, `POST/GET /accounts/:id/agents`, `POST /accounts/:id/agents/:agentId/reconcile`, `GET /accounts/:id/ledger` |
 
 `POST /wallets/provision`, `POST /wallets/:id/withdraw` and `POST /ramp/orders` take an
 `Idempotency-Key`. Replaying it returns the original record with `200`; reusing it with a different
@@ -194,6 +202,10 @@ The API entry is the same Fastify app `src/server.ts` runs, minus `listen`. The 
 sweep expired sessions and settle pending Fystack wallets become request-triggered maintenance, at
 most once a minute per instance, because a serverless instance is frozen between requests.
 
+Both projects are connected to this repository and build on every push: `main` is production and any
+other branch is a preview. Deploying by hand still works and is the way to ship a change that is not
+committed yet.
+
 `vercel.json` at the repository root belongs to the API project. Deploy it from the root:
 
 ```bash
@@ -214,8 +226,6 @@ to call the API; `TRUST_PROXY=1` keeps per-IP rate limits honest behind the edge
 
 **Not built yet:**
 
-- Shared accounts, roles and approval limits on top of Fystack. The design is in
-  [Fystack.md](Fystack.md); no code.
 - Approving a Fystack withdrawal that is held for review. The status is readable; nothing here
   approves one.
 - Vendor webhook ingestion. `provider_events` and its idempotent insert exist and are smoke-tested,
@@ -245,6 +255,7 @@ api/               Vercel entry: the Fastify app as a serverless function
 src/auth/          Stellar signature sign-in, JWTs, purpose-bound nonce challenges
 src/profiles/      username claims and reservations
 src/wallets/       Fystack MPC wallets and withdrawals
+src/accounts/      shared accounts, members, limits, the approval queue and the ledger
 src/ramp/          Gaian identity, KYC, quotes, orders, payout accounts
 src/integrations/  vendor clients (Gaian, Fystack) with their own error mapping
 src/db/            pool, migrations, repositories, idempotency
