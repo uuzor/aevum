@@ -14,6 +14,9 @@
     "start": "node --env-file-if-exists=.env src/server.ts",
     "auth:smoke": "node --env-file-if-exists=.env scripts/auth_smoke.ts",
     "wallets:smoke": "node --env-file-if-exists=.env scripts/wallets_smoke.ts",
+    "custody:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/custody_smoke.ts",
+    "accounts:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/accounts_smoke.ts",
+    "agents:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/agents_smoke.ts",
     "profiles:smoke": "node --env-file-if-exists=.env scripts/profiles_smoke.ts",
     "ramp:smoke": "node --env-file-if-exists=.env scripts/ramp_smoke.ts",
     "paid:leg": "node --env-file-if-exists=.env scripts/paid_leg.ts",
@@ -31,7 +34,9 @@
     "contracts:deploy": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/contracts.ts deploy",
     "contracts:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/contracts.ts smoke",
     "yield:smoke": "node --import ./scripts/ts-resolve.mjs scripts/yield_smoke.ts",
-    "vault:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/vault_smoke.ts"
+    "vault:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/vault_smoke.ts",
+    "vault:web-smoke": "node --import ./scripts/ts-resolve.mjs scripts/vault_web_smoke.ts",
+    "batch:web-smoke": "node --import ./scripts/ts-resolve.mjs scripts/batch_web_smoke.ts"
   },
   "dependencies": {
     "@aquariusdefi/sdk": "^0.8.3",

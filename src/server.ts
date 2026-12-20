@@ -1,3 +1,5 @@
+import { createAccountService } from './accounts/service.ts'
+import { createAgentBudgetService } from './agents/service.ts'
 import { loadAuthConfig } from './auth/config.ts'
 import { createAuthService } from './auth/service.ts'
 import { connect } from './db/index.ts'
@@ -7,6 +9,8 @@ import { loadHttpConfig } from './http/config.ts'
 import { createIntegrations } from './integrations/index.ts'
 import { createProfileService } from './profiles/service.ts'
 import { createRampService, loadRampConfig } from './ramp/index.ts'
+import { createCeilingService } from './wallets/policy.ts'
+import { createReserveFunder } from './wallets/funder.ts'
 import { createWalletService } from './wallets/service.ts'
 
 const db = connect()
@@ -19,8 +23,32 @@ const ramp = createRampService({
   auth,
   kycCallbackUrl: loadRampConfig().kycCallbackUrl,
 })
-const wallets = createWalletService({ db, fystack: integrations.fystack })
-const app = buildApp({ db, auth, profiles, ramp, wallets, http: loadHttpConfig(), logger: true })
+// The ceiling is what makes an automated payout safe, and the funder is what
+// makes a new Stellar wallet able to hold anything at all. Both are optional in
+// the service so a test can run without a vendor or a payer.
+const ceilings = createCeilingService({
+  db,
+  fystack: integrations.fystack,
+  ...(process.env.FYSTACK_APPROVAL_GROUP_ID === undefined
+    ? {}
+    : { approvalGroupId: process.env.FYSTACK_APPROVAL_GROUP_ID }),
+})
+const funder = createReserveFunder({ db })
+const wallets = createWalletService({ db, fystack: integrations.fystack, ceilings, funder })
+const accounts = createAccountService({ db, wallets, ceilings })
+const agents = createAgentBudgetService({ db, fystack: integrations.fystack })
+const app = buildApp({
+  db,
+  auth,
+  profiles,
+  ramp,
+  wallets,
+  accounts,
+  ceilings,
+  agents,
+  http: loadHttpConfig(),
+  logger: true,
+})
 
 const port = Number(process.env.PORT ?? 3001)
 await app.listen({ port, host: '0.0.0.0' })
@@ -54,6 +82,13 @@ async function settleWallets(): Promise<void> {
   try {
     const settled = await wallets.refreshPendingWallets(10)
     if (settled > 0) app.log.info({ settled }, 'wallets became ready')
+
+    // A wallet that became ready needs its reserve paid before it can be funded
+    // with USDC, and its ceiling re-read because the vendor may have approved it.
+    const operations = await wallets.refreshOperations(10)
+    if (operations.funded > 0 || operations.reconciled > 0) {
+      app.log.info(operations, 'wallet operations advanced')
+    }
   } catch (error) {
     app.log.warn({ err: error }, 'wallet poll failed')
   }

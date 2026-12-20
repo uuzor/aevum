@@ -1,12 +1,14 @@
 import cors from '@fastify/cors'
 import Fastify from 'fastify'
 import type { FastifyError, FastifyInstance } from 'fastify'
+import { AccountError } from '../accounts/errors.ts'
 import { AuthError } from '../auth/errors.ts'
 import { IdempotencyConflictError } from '../db/errors.ts'
 import { WalletError } from '../wallets/errors.ts'
 import { defaultHttpConfig } from './config.ts'
 import type { AppDependencies } from './deps.ts'
 import { AppError } from './errors.ts'
+import { registerAccountRoutes } from './routes/accounts.ts'
 import { registerAuthRoutes } from './routes/auth.ts'
 import { registerHealthRoutes } from './routes/health.ts'
 import { registerProfileRoutes } from './routes/profiles.ts'
@@ -53,6 +55,10 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
       return reply.status(error.status).send({ error: { code: error.code, message: error.message } })
     }
 
+    if (error instanceof AccountError) {
+      return reply.status(error.status).send({ error: { code: error.code, message: error.message } })
+    }
+
     // Raised by the repository layer when a key is replayed with a different
     // body. Mapped here once so no route has to remember to translate it.
     if (error instanceof IdempotencyConflictError) {
@@ -88,6 +94,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerProfileRoutes(app, deps)
   registerRampRoutes(app, deps)
   registerWalletRoutes(app, deps)
+  registerAccountRoutes(app, deps)
 
   return app
 }

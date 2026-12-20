@@ -81,8 +81,8 @@ if (walletId !== undefined) {
     return policies.map((policy) => ({
       name: policy.name,
       status: policy.status,
-      wallets: policy.wallet_ids.length,
-      rules: policy.rules.map((rule) => `${rule.effect} ${rule.trigger_action}`),
+      wallets: (policy.wallet_ids ?? []).length,
+      rules: (policy.rules ?? []).map((rule) => `${rule.effect} ${rule.trigger_action}`),
     }))
   })
 }

@@ -156,6 +156,54 @@ export async function deleteWalletById(db: Queryable, id: string): Promise<boole
   return rows.length > 0
 }
 
+/**
+ * Records the reserve we paid so it is never paid twice and so the float is
+ * auditable. `COALESCE` keeps the first tx hash: a second funding pass on the
+ * same wallet is a bug, and silently overwriting the evidence would hide it.
+ */
+export async function markWalletFunded(
+  db: Queryable,
+  input: { id: string; amountXlm: string; txHash: string | null },
+): Promise<WalletRow | null> {
+  const rows = await db.query<WalletRow>(
+    `UPDATE wallets
+        SET reserve_funded_at = now(),
+            reserve_xlm = $2,
+            funding_tx_hash = COALESCE(funding_tx_hash, $3)
+      WHERE id = $1
+      RETURNING *`,
+    [input.id, input.amountXlm, input.txHash],
+  )
+  return rows[0] ?? null
+}
+
+/** Ready wallets whose account has not been funded yet; the poller feeds on these. */
+export async function listUnfundedWallets(db: Queryable, limit = 20): Promise<WalletRow[]> {
+  return db.query<WalletRow>(
+    `SELECT * FROM wallets
+      WHERE status = 'ready' AND address IS NOT NULL AND reserve_funded_at IS NULL
+      ORDER BY created_at ASC LIMIT $1`,
+    [limit],
+  )
+}
+
+/**
+ * A wallet that never materialises is worse than one that fails: the caller polls
+ * forever and the row says nothing. Creation is normally seconds, so anything
+ * still pending after the cutoff is reported as failed with the reason.
+ */
+export async function failStalePendingWallets(db: Queryable, olderThanMinutes = 10): Promise<WalletRow[]> {
+  return db.query<WalletRow>(
+    `UPDATE wallets
+        SET status = 'failed'
+      WHERE status = 'pending'
+        AND address IS NULL
+        AND created_at < now() - ($1 || ' minutes')::interval
+      RETURNING *`,
+    [String(olderThanMinutes)],
+  )
+}
+
 /** Feeds the creation poller; a wallet leaves this set once Fystack confirms it. */
 export async function listPendingWallets(db: Queryable, limit = 20): Promise<WalletRow[]> {
   return db.query<WalletRow>(
