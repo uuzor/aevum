@@ -37,6 +37,13 @@ export interface SignedMessage {
 export interface WalletAdapter {
   readonly id: string
   readonly name: string
+  /**
+   * The highest `ScValType` this signer can read back out of an envelope.
+   * A signer that parses with an older Stellar XDR cannot sign a Soroban
+   * footprint that carries a type it does not know, so the route has to avoid
+   * building one. Undefined means "no limit I know of".
+   */
+  readonly maxScValType?: number
   connect(): Promise<WalletConnection>
   disconnect(): Promise<void>
   signMessage(message: string): Promise<SignedMessage>

@@ -103,15 +103,18 @@ export function useSwapQuote(input: {
   slippageBps?: number;
   enabled?: boolean;
   refetchInterval?: number;
+  /** The signing wallet's XDR ceiling, which decides whether Aquarius is on the table. */
+  maxScValType?: number;
 }) {
   return useQuery<RouteQuote>({
-    queryKey: ["chain", currentNetwork(), "swap-quote", input.send, input.receive, input.sendAmount, input.slippageBps ?? 100],
+    queryKey: ["chain", currentNetwork(), "swap-quote", input.send, input.receive, input.sendAmount, input.slippageBps ?? 100, input.maxScValType ?? null],
     queryFn: () =>
       quoteRoute({
         send: input.send,
         receive: input.receive,
         sendAmount: parseAmount(input.sendAmount),
         slippageBps: input.slippageBps ?? 100,
+        maxScValType: input.maxScValType,
       }),
     enabled: (input.enabled ?? true) && input.sendAmount !== "" && Number(input.sendAmount) > 0,
     // A DEX quote is only good for a moment.
@@ -142,6 +145,7 @@ export function useExecuteSwap(signer: Signer) {
         engine: input.engine ?? "sdex",
         source: address,
         wallet,
+        maxScValType: wallet.maxScValType,
       });
     },
     onSuccess: () => {

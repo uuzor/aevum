@@ -683,3 +683,24 @@ Two consequences worth remembering:
   `.env.local` silently falls back to the default in production — that is how Earn shipped showing
   "no vault deployed" while working locally. After adding one, redeploy: the old bundle has the old
   value baked in.
+## The Cavos vault cannot read `scvExecutableTag`
+
+A swap through Aquarius failed with `XDR Read Error: unknown ScValType member for value 22`. It is
+not our bundle: the Aquarius router on testnet is deployed with an **external executable**, so the
+footprint the simulation returns carries a contract-data key of type `scvExecutableTag` (ScVal 22) —
+`scripts`-side probing puts it at
+`sorobanData.resources.footprint.readOnly[4].contractData.key`.
+
+Our `@stellar/stellar-sdk@17.5.0` and the copy nested under `@cavos/kit` (16.4.1) both read it. The
+signer does not: the kit signs inside the `https://vault.cavos.xyz/vault` iframe, whose bundled XDR
+stops at `scvLedgerKeyNonce: 21` (`@cavos/kit/dist/vault-browser/vault-host.global.js`). So the
+envelope is rejected before any signature exists — nothing is submitted, nothing is spent.
+
+`WalletAdapter.maxScValType` records that ceiling; `useCavosAdapter` sets it to 21. `quoteRoute`
+skips Aquarius when the signing wallet cannot read the route, so the swap screen quotes the DEX for a
+Cavos wallet and the fill matches the quote. `submitRoute` refuses an Aquarius leg outright in that
+case. Classic path payments carry no ScVal at all, which is why the SDEX route signs fine.
+
+Revisit when the vault host ships a newer XDR: drop the cap in `useCavosAdapter` and Aquarius is
+back on the menu for wallets. Until then a `NEXT_PUBLIC_SWAP_ENGINE=aquarius` pin only applies to
+signers with no ceiling (scripts, keypair smoke runs).

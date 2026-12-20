@@ -76,6 +76,11 @@ export function useCavosAdapter(): CavosAdapterState {
     return {
       id: "cavos",
       name: "Cavos",
+      // The vault signs inside an iframe whose bundled Stellar XDR stops at
+      // `scvLedgerKeyNonce` (21). A footprint carrying `scvExecutableTag` (22)
+      // fails there with "XDR Read Error: unknown ScValType member for value 22",
+      // which is what an externally-executable contract puts in the footprint.
+      maxScValType: 21,
       connect: async (): Promise<WalletConnection> => ({ address: stellar.address }),
       disconnect: async () => {
         logout();

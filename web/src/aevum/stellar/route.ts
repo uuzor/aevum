@@ -20,6 +20,13 @@ import type { WalletAdapter } from './wallet'
 
 export type SwapEngine = 'sdex' | 'aquarius'
 
+/**
+ * `scvExecutableTag`. A contract deployed with an external executable puts this
+ * in the swap's footprint, and a signer whose XDR predates it cannot read the
+ * envelope it is asked to sign.
+ */
+const SCV_EXECUTABLE_TAG = 22
+
 export interface RouteQuote extends SwapQuote {
   engine: SwapEngine
   /** What our fee takes, in receive units. Zero on the SDEX leg, which cannot charge one. */
@@ -33,7 +40,10 @@ export async function quoteRoute(input: {
   receive: AssetRef | null
   sendAmount: bigint
   slippageBps: number
+  /** The signing wallet's XDR ceiling; Aquarius is skipped when it cannot be read. */
+  maxScValType?: number
 }): Promise<RouteQuote> {
+  const aquariusSignable = (input.maxScValType ?? SCV_EXECUTABLE_TAG) >= SCV_EXECUTABLE_TAG
   const [sdex, aqua] = await Promise.all([
     quoteSwap(server(), {
       send: input.send,
@@ -41,7 +51,7 @@ export async function quoteRoute(input: {
       sendAmount: toDecimalString(input.sendAmount),
       slippageBps: input.slippageBps,
     }).catch(() => null),
-    aquaConfigured() ? quoteAquarius(input) : Promise.resolve(null),
+    aquariusSignable && aquaConfigured() ? quoteAquarius(input) : Promise.resolve(null),
   ])
 
   const viaAquarius: RouteQuote | null =
@@ -80,8 +90,12 @@ export async function submitRoute(input: {
   sendAmount: bigint
   slippageBps: number
   engine: SwapEngine
+  maxScValType?: number
 }): Promise<SwapResult> {
   if (input.engine === 'aquarius') {
+    if ((input.maxScValType ?? SCV_EXECUTABLE_TAG) < SCV_EXECUTABLE_TAG) {
+      throw new SwapError('this wallet cannot sign an Aquarius swap; route it on the DEX instead')
+    }
     return submitAquariusSwap({
       wallet: input.wallet,
       source: input.source,

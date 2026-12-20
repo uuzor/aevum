@@ -91,6 +91,7 @@ export default function SwapPage() {
     sendAmount: amountText,
     slippageBps: SLIPPAGE_BPS,
     enabled: amountText !== "" && !sameSide,
+    maxScValType: adapter?.maxScValType,
   });
 
   const sendPrice = useTokenPrice(send);
