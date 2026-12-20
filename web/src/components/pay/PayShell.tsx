@@ -48,7 +48,7 @@ export function PayShell({ children }: { children: ReactNode }) {
         <aside className="pay-rail">
           <Link href="/" className="pay-brand desktop">
             <span className="pay-brand-mark" aria-hidden="true" />
-            <span>Aevum Pay</span>
+            <span className="pay-brand-word">Aevum Pay</span>
           </Link>
 
           <nav className="rail-nav" aria-label="Primary">
@@ -72,7 +72,7 @@ export function PayShell({ children }: { children: ReactNode }) {
           <header className="pay-top">
             <Link href="/" className="pay-brand">
               <span className="pay-brand-mark" aria-hidden="true" />
-              <span>Aevum Pay</span>
+              <span className="pay-brand-word">Aevum Pay</span>
             </Link>
             <div className="pay-top-end">
               {/* Scan is one tap from anywhere, because paying a merchant is

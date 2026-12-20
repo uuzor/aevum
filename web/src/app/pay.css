@@ -296,6 +296,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: none;
+  white-space: nowrap;
   font-family: var(--font-display), "Inter Tight", sans-serif;
   font-weight: 700;
   font-size: 17px;
@@ -374,6 +376,90 @@
 
 .pay-net-switch button[aria-checked="true"] .dot {
   background: var(--pay-up);
+}
+
+/* Below 640px the segmented pair is replaced by this: one icon that opens the
+   same two options. A phone header fits the mark and four controls, nothing
+   more, and the network is the one choice that can hide behind a menu. */
+.pay-net-compact {
+  position: relative;
+  display: none;
+}
+
+.pay-net-compact > .pay-ib {
+  position: relative;
+}
+
+/* Which network is live, without a word for it. */
+.pay-net-live {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pay-up);
+  box-shadow: 0 0 0 2px var(--pay-surface-3);
+}
+
+.pay-net-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 168px;
+  padding: 6px;
+  border-radius: 16px;
+  border: 1px solid var(--pay-line);
+  background: var(--pay-surface);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  animation: pay-menu-in 120ms ease-out;
+}
+
+/* `.pay button` is one class heavier, so every rule here is scoped the same way. */
+.pay .pay-net-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 10px;
+  color: var(--pay-sub);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.pay .pay-net-menu button:hover:not(:disabled) {
+  background: var(--pay-surface-2);
+  color: var(--pay-ink);
+}
+
+.pay .pay-net-menu button[aria-checked="true"] {
+  color: var(--pay-ink);
+}
+
+.pay .pay-net-menu button:disabled {
+  color: var(--pay-faint);
+  cursor: not-allowed;
+}
+
+.pay-net-menu .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pay-faint);
+}
+
+.pay-net-menu button[aria-checked="true"] .dot {
+  background: var(--pay-up);
+}
+
+.pay-net-menu button svg {
+  margin-left: auto;
 }
 
 .pay-net {
@@ -2958,4 +3044,49 @@
   min-width: 0;
   flex: 1;
   white-space: nowrap;
+}
+
+/* A phone header carries the mark and four controls. The wordmark and the
+   segmented network control are what pushed the theme and account buttons off
+   the edge, so both collapse here — the wordmark to a screen-reader-only span,
+   so the home link keeps its name. */
+@media (max-width: 640px) {
+  .pay-brand-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .pay-net-switch {
+    display: none;
+  }
+
+  .pay-net-compact {
+    display: block;
+  }
+
+  .pay-top {
+    gap: 8px;
+  }
+
+  .pay-top-end {
+    gap: 6px;
+  }
+
+  /* Icon, text and call to action side by side squeezes the text to three words
+     a line, so the action drops under it and takes the width it needs. */
+  .pay-note-card {
+    flex-wrap: wrap;
+  }
+
+  .pay-note-card > div {
+    width: 100%;
+  }
+
+  .pay .pay-note-card .pay-connect-btn {
+    width: 100%;
+  }
 }

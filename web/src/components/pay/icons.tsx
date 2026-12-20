@@ -189,6 +189,14 @@ export const SunIcon = icon(
 
 export const MoonIcon = icon(<path d="M20.4 14.3A8.6 8.6 0 0 1 9.7 3.6a8.6 8.6 0 1 0 10.7 10.7Z" />);
 
+export const NetworkIcon = icon(
+  <>
+    <circle cx="12" cy="12" r="8.4" />
+    <path d="M3.6 12h16.8" />
+    <path d="M12 3.6c2.2 2.3 3.3 5.1 3.3 8.4s-1.1 6.1-3.3 8.4c-2.2-2.3-3.3-5.1-3.3-8.4S9.8 5.9 12 3.6Z" />
+  </>,
+);
+
 export const UsersIcon = icon(
   <>
     <circle cx="9" cy="8.2" r="3.2" />
