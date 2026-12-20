@@ -4,12 +4,14 @@ import {
   attachWallet,
   createAccount,
   findAccountForMember,
+  findAccountWallet,
   findLimits,
   findMember,
   listAccountWallets,
   listAccountsForOwner,
   listLedger,
   listMembers,
+  payoutCountLastHour,
   payoutTotalLast24h,
   recordLedger,
   removeMember,
@@ -25,29 +27,29 @@ import type { Network } from '../network.ts'
 import type { CeilingService, CeilingSpec } from '../wallets/policy.ts'
 import type { WalletService, WalletView, WithdrawalView } from '../wallets/service.ts'
 import { AccountError } from './errors.ts'
+import {
+  DEFAULT_ACCOUNT_LIMITS,
+  assetSymbol,
+  assertLimits,
+  ceilingFor,
+  decidePayout,
+  round2,
+  usdValue,
+} from './limits.ts'
+import type { AccountLimits } from './limits.ts'
+
+export {
+  CEILING_HEADROOM,
+  DEFAULT_ACCOUNT_LIMITS,
+  assetSymbol,
+  assertLimits,
+  ceilingFor,
+  decidePayout,
+  usdValue,
+} from './limits.ts'
+export type { AccountLimits, PayoutDecision, PayoutLimit, PayoutOutcome } from './limits.ts'
 
 export type AccountRole = 'owner' | 'approver' | 'spender' | 'viewer'
-
-export interface AccountLimits {
-  perTransactionUsd: number
-  dailyUsd: number
-  hourlyCount: number
-  assets: string[]
-}
-
-export const DEFAULT_ACCOUNT_LIMITS: AccountLimits = {
-  perTransactionUsd: 200,
-  dailyUsd: 500,
-  hourlyCount: 10,
-  assets: ['USDC', 'XLM'],
-}
-
-/**
- * The ceiling is set above the product limit on purpose. Our layer refuses first,
- * so a bug here is bounded by the difference rather than by the whole balance,
- * and changing our own limits never needs a vendor approval to stay safe.
- */
-export const CEILING_HEADROOM = 1.25
 
 export interface AccountView {
   id: string
@@ -111,6 +113,31 @@ export interface AccountService {
     network: Network,
   ): Promise<PayoutResult>
   ledger(actor: string, accountId: string, limit?: number): Promise<AccountLedgerRow[]>
+  /** Executes a payout whose approval has already been given. Not a public route. */
+  executeApproved(
+    actor: string,
+    accountId: string,
+    walletId: string,
+    input: { assetId: string; amount: string; recipientAddress: string; memo?: string },
+    idempotencyKey: string,
+    network: Network,
+  ): Promise<PayoutResult>
+  preview(
+    actor: string,
+    accountId: string,
+    input: { assetId: string; amount: string },
+  ): Promise<{
+    outcome: 'allowed' | 'approval_required' | 'refused'
+    limit: string | null
+    reason: string | null
+    symbol: string
+    usd: number | null
+    spentTodayUsd: number
+    remainingTodayUsd: number
+    limits: AccountLimits
+    ceiling: CeilingSpec
+  }>
+  roleOf(actor: string, accountId: string): Promise<AccountRole | null>
 }
 
 export interface AccountServiceDeps {
@@ -121,8 +148,85 @@ export interface AccountServiceDeps {
 
 const ROLE_RANK: Record<AccountRole, number> = { viewer: 1, spender: 2, approver: 3, owner: 4 }
 
+/** A ceiling breach can never be approved away, so it keeps its own error. */
+function refusalCode(limit: string | null): 'ASSET_NOT_ALLOWED' | 'UNPRICED_ASSET' | 'LIMIT_EXCEEDED' {
+  if (limit === 'asset') return 'ASSET_NOT_ALLOWED'
+  if (limit === 'price') return 'UNPRICED_ASSET'
+  return 'LIMIT_EXCEEDED'
+}
+
 export function createAccountService(deps: AccountServiceDeps): AccountService {
   const { db, wallets } = deps
+
+  /** Everything a payout decision needs, read in one place so both gates agree. */
+  async function spendState(accountId: string) {
+    const row = await findLimits(db, accountId)
+    const limits = row === null ? DEFAULT_ACCOUNT_LIMITS : toLimits(row)
+    const [spent, count] = await Promise.all([
+      payoutTotalLast24h(db, accountId),
+      payoutCountLastHour(db, accountId),
+    ])
+    return { limits, ceiling: ceilingFor(limits), spentTodayUsd: Number(spent), countLastHour: count }
+  }
+
+  /** The money movement itself. Every gate above this ends in exactly one call. */
+  async function execute(
+    actor: string,
+    accountId: string,
+    walletId: string,
+    input: { assetId: string; amount: string; recipientAddress: string; memo?: string },
+    idempotencyKey: string,
+    network: Network,
+    symbol: string,
+    usd: number,
+  ): Promise<PayoutResult> {
+    // A member of one account must never be able to name another's wallet.
+    const child = await findAccountWallet(db, accountId, walletId, network)
+    if (child === null) {
+      throw new AccountError('WALLET_NOT_FOUND', 'wallet is not part of this account')
+    }
+
+    // The vendor looks a wallet up by the address that owns it, which is the
+    // account owner for every child wallet. Authorisation is ours (role plus
+    // limit), so the spender is authorised here and the owner signs; the ledger
+    // still records the spender as the actor.
+    const result = await wallets.withdraw(
+      child.owner_address,
+      walletId,
+      {
+        assetId: input.assetId,
+        amount: input.amount,
+        recipientAddress: input.recipientAddress,
+      },
+      idempotencyKey,
+      network,
+    )
+
+    if (!result.replayed) {
+      await recordLedger(db, {
+        accountId,
+        walletId,
+        kind: 'payout',
+        amount: input.amount,
+        asset: symbol,
+        amountUsd: usd,
+        reference: result.withdrawal.id,
+        actor,
+        memo: input.memo ?? null,
+      })
+    }
+
+    const after = await spendState(accountId)
+    return {
+      withdrawal: result.withdrawal,
+      productCheck: {
+        allowed: true,
+        spentTodayUsd: round2(after.spentTodayUsd).toFixed(2),
+        remainingUsd: Math.max(0, after.limits.dailyUsd - after.spentTodayUsd).toFixed(2),
+      },
+      replayed: result.replayed,
+    }
+  }
 
   async function requireRole(
     actor: string,
@@ -293,76 +397,63 @@ export function createAccountService(deps: AccountServiceDeps): AccountService {
 
     async payout(actor, accountId, walletId, input, idempotencyKey, network) {
       await requireRole(actor, accountId, 'spender')
-      const limits = await findLimits(db, accountId)
-      const effective = limits === null ? DEFAULT_ACCOUNT_LIMITS : toLimits(limits)
-
+      const state = await spendState(accountId)
       const symbol = assetSymbol(input.assetId)
       const usd = usdValue(input.assetId, input.amount)
-      if (usd === null) {
-        throw new AccountError('UNPRICED_ASSET', 'this asset has no USD price, so it cannot be limited')
+      const decision = decidePayout({ ...state, symbol, usd })
+
+      if (decision.outcome === 'refused') {
+        throw new AccountError(refusalCode(decision.limit), decision.reason ?? 'refused')
       }
-      if (!effective.assets.includes(symbol)) {
-        throw new AccountError('ASSET_NOT_ALLOWED', `${symbol} may not leave this account`)
-      }
-      if (usd > effective.perTransactionUsd) {
+      if (decision.outcome === 'approval_required') {
         throw new AccountError(
           'LIMIT_EXCEEDED',
-          `payout is ${usd.toFixed(2)} USD, above the ${effective.perTransactionUsd} USD per-payout limit`,
+          `${decision.reason ?? 'above the limit'}. Ask for approval instead of paying directly.`,
         )
       }
 
-      const spent = Number(await payoutTotalLast24h(db, accountId))
-      if (spent + usd > effective.dailyUsd) {
-        throw new AccountError(
-          'LIMIT_EXCEEDED',
-          `payout would take today to ${(spent + usd).toFixed(2)} USD, above the ${effective.dailyUsd} USD daily limit`,
-        )
+      return await execute(actor, accountId, walletId, input, idempotencyKey, network, symbol, usd ?? 0)
+    },
+
+    /**
+     * The execution half of a payout, without the soft-limit gate. Only an
+     * approved request may call this: the owner has already said yes to the one
+     * payout that crossed the limit, and the ceiling still applies underneath.
+     */
+    async executeApproved(actor, accountId, walletId, input, idempotencyKey, network) {
+      const state = await spendState(accountId)
+      const symbol = assetSymbol(input.assetId)
+      const usd = usdValue(input.assetId, input.amount)
+      const decision = decidePayout({ ...state, symbol, usd })
+
+      if (decision.outcome === 'refused') {
+        throw new AccountError(refusalCode(decision.limit), decision.reason ?? 'refused')
       }
 
-      // A member of one account must never be able to name another's wallet.
-      const children = await listAccountWallets(db, accountId)
-      if (!children.some((child) => child.wallet_id === walletId)) {
-        throw new AccountError('WALLET_NOT_FOUND', 'wallet is not part of this account')
-      }
+      return await execute(actor, accountId, walletId, input, idempotencyKey, network, symbol, usd ?? 0)
+    },
 
-      const result = await wallets.withdraw(
-        actor,
-        walletId,
-        {
-          assetId: input.assetId,
-          amount: input.amount,
-          recipientAddress: input.recipientAddress,
-        },
-        idempotencyKey,
-        network,
-      )
-
-      if (!result.replayed) {
-        await recordLedger(db, {
-          accountId,
-          walletId,
-          kind: 'payout',
-          amount: input.amount,
-          asset: symbol,
-          reference: result.withdrawal.id,
-          actor,
-          memo: input.memo ?? null,
-        })
-        await db.query(
-          'UPDATE account_ledger SET amount_usd = $2 WHERE reference = $1 AND kind = $3',
-          [result.withdrawal.id, usd, 'payout'],
-        )
-      }
-
+    /** What a payout would do, without doing it. The UI asks this to route. */
+    async preview(actor, accountId, input) {
+      await requireRole(actor, accountId, 'viewer')
+      const state = await spendState(accountId)
+      const symbol = assetSymbol(input.assetId)
+      const usd = usdValue(input.assetId, input.amount)
+      const decision = decidePayout({ ...state, symbol, usd })
       return {
-        withdrawal: result.withdrawal,
-        productCheck: {
-          allowed: true,
-          spentTodayUsd: (spent + usd).toFixed(2),
-          remainingUsd: Math.max(0, effective.dailyUsd - spent - usd).toFixed(2),
-        },
-        replayed: result.replayed,
+        ...decision,
+        symbol,
+        usd: usd === null ? null : round2(usd),
+        spentTodayUsd: round2(state.spentTodayUsd),
+        remainingTodayUsd: round2(Math.max(0, state.limits.dailyUsd - state.spentTodayUsd)),
+        limits: state.limits,
+        ceiling: state.ceiling,
       }
+    },
+
+    async roleOf(actor, accountId) {
+      const member = await findMember(db, accountId, actor)
+      return member?.role ?? null
     },
 
     async ledger(actor, accountId, limit = 50) {
@@ -379,57 +470,4 @@ function toLimits(row: AccountLimitsRow): AccountLimits {
     hourlyCount: row.hourly_count,
     assets: row.assets,
   }
-}
-
-export function ceilingFor(limits: AccountLimits): CeilingSpec {
-  return {
-    perTransactionUsd: round2(limits.perTransactionUsd * CEILING_HEADROOM),
-    dailyUsd: round2(limits.dailyUsd * CEILING_HEADROOM),
-    hourlyCount: limits.hourlyCount,
-    assets: limits.assets,
-    autoApproveKeyId: process.env.FYSTACK_API_KEY_ID?.trim() || null,
-  }
-}
-
-function round2(value: number): number {
-  return Math.round(value * 100) / 100
-}
-
-function assertLimits(limits: AccountLimits): void {
-  if (limits.perTransactionUsd <= 0 || limits.dailyUsd <= 0 || limits.hourlyCount <= 0) {
-    throw new AccountError('INVALID_LIMITS', 'limits must be positive')
-  }
-  if (limits.perTransactionUsd > limits.dailyUsd) {
-    throw new AccountError('INVALID_LIMITS', 'the per-payout limit cannot exceed the daily limit')
-  }
-  if (limits.assets.length === 0) {
-    throw new AccountError('INVALID_LIMITS', 'at least one asset must be allowed')
-  }
-}
-
-/** USDC is the unit the limits are written in; XLM is priced at the configured rate. */
-export function usdValue(assetId: string, amount: string): number | null {
-  const symbol = assetSymbol(assetId)
-  const quantity = Number(amount)
-  if (!Number.isFinite(quantity) || quantity <= 0) return null
-
-  if (symbol === 'USDC') return quantity
-  if (symbol === 'XLM') {
-    const rate = Number(process.env.XLM_USD_RATE ?? '0.1183')
-    return Number.isFinite(rate) && rate > 0 ? quantity * rate : null
-  }
-  return null
-}
-
-/**
- * A vendor asset id is a UUID, so the symbol is not recoverable from it. The two
- * the product uses are configured, so they are matched by id first, then by
- * symbol when a caller passes one.
- */
-export function assetSymbol(assetId: string): string {
-  const usdc = process.env.FYSTACK_STELLAR_USDC_ASSET_ID?.trim()
-  const xlm = process.env.FYSTACK_STELLAR_XLM_ASSET_ID?.trim()
-  if (usdc !== undefined && usdc !== '' && assetId === usdc) return 'USDC'
-  if (xlm !== undefined && xlm !== '' && assetId === xlm) return 'XLM'
-  return assetId.toUpperCase()
 }

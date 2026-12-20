@@ -1,3 +1,4 @@
+import { createPayoutRequestService } from './accounts/requests.ts'
 import { createAccountService } from './accounts/service.ts'
 import { createAgentBudgetService } from './agents/service.ts'
 import { loadAuthConfig } from './auth/config.ts'
@@ -36,6 +37,7 @@ const ceilings = createCeilingService({
 const funder = createReserveFunder({ db })
 const wallets = createWalletService({ db, fystack: integrations.fystack, ceilings, funder })
 const accounts = createAccountService({ db, wallets, ceilings })
+const payoutRequests = createPayoutRequestService({ db, accounts })
 const agents = createAgentBudgetService({ db, fystack: integrations.fystack })
 const app = buildApp({
   db,
@@ -44,6 +46,7 @@ const app = buildApp({
   ramp,
   wallets,
   accounts,
+  payoutRequests,
   ceilings,
   agents,
   http: loadHttpConfig(),

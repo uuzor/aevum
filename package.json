@@ -16,6 +16,7 @@
     "wallets:smoke": "node --env-file-if-exists=.env scripts/wallets_smoke.ts",
     "custody:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/custody_smoke.ts",
     "accounts:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/accounts_smoke.ts",
+    "family:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/family_smoke.ts",
     "agents:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/agents_smoke.ts",
     "profiles:smoke": "node --env-file-if-exists=.env scripts/profiles_smoke.ts",
     "ramp:smoke": "node --env-file-if-exists=.env scripts/ramp_smoke.ts",

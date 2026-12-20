@@ -1,3 +1,4 @@
+import type { PayoutRequestService } from '../accounts/requests.ts'
 import type { AccountService } from '../accounts/service.ts'
 import type { AgentBudgetService } from '../agents/service.ts'
 import type { AuthService } from '../auth/service.ts'
@@ -16,6 +17,8 @@ export interface AppDependencies {
   wallets: WalletService
   /** Optional so a narrow test can build the app without the account layer. */
   accounts?: AccountService
+  /** Family approvals. Optional for the same reason as `accounts`. */
+  payoutRequests?: PayoutRequestService
   ceilings?: CeilingService
   agents?: AgentBudgetService
   logger?: boolean

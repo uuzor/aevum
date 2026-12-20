@@ -542,3 +542,72 @@ npm run agents:smoke    # agent budget rules and live policy create
 
 `custody:smoke --attach` also queues a wallet attachment for approval. All three leave rows behind
 in Postgres, and the two policy smokes leave a policy pending approval in the dashboard.
+
+## The family flow (payout requests)
+
+`src/accounts/limits.ts` holds the whole decision as a pure function, and
+`src/accounts/requests.ts` is the queue around it. Nothing here touches the ceiling: an
+approval raises our dial, never the vendor's wall.
+
+### One decision function, two kinds of breach
+
+`decidePayout({ limits, ceiling, symbol, usd, spentTodayUsd, countLastHour })` returns
+`allowed`, `approval_required` or `refused`, plus the rule that produced it:
+
+| breach | outcome | why |
+| --- | --- | --- |
+| per-payout or daily **limit** | `approval_required` | our dial, so a person can raise it for one payout |
+| hourly count | `approval_required` | same dial |
+| per-payout or daily **ceiling** | `refused` | the vendor's wall, which no approval can move |
+| asset not allowed, or unpriced | `refused` | nothing to approve; the answer is no |
+
+The ordering is deliberate. A ceiling breach is checked *before* a limit breach, so a payout
+above the hard cap is refused rather than escalated — offering an approval that is certain to
+be rejected at signing would be a lie. `family:smoke` asserts that a refused payout leaves no
+request row and never reaches the vendor.
+
+### `POST /accounts/:id/payout-requests` is the only payout entry the child needs
+
+Below the limit it pays immediately and returns `{outcome: 'executed'}`; above it, it opens a
+request and returns `{outcome: 'pending'}`. The child does not have to know which case they are
+in, and the idempotency key covers both.
+
+### Invariants the queue enforces
+
+- **Nobody approves their own request**, owner included (`SELF_APPROVAL`). An owner who wants to
+  spend past a limit raises the limit, which is audited separately. Only `owner` and `approver`
+  may decide.
+- **A request expires** (`REQUEST_TTL_MS`, 24h). The USD figure is frozen at request time, so a
+  rate move cannot make an old request approvable. Approving a stale one returns `REQUEST_EXPIRED`
+  and marks it expired; `expireStale()` retires the rest.
+- **A denial is final.** Approving afterwards returns `REQUEST_NOT_PENDING`.
+- **The reason survives.** `reason` says why the request exists, and denial, failure and expiry
+  overwrite it with how it ended. It is never null on a pending row.
+
+### The spender is authorised, the owner signs
+
+The vendor looks a wallet up by the address that owns it, and every child wallet is provisioned
+under the account owner's address. So `execute` authorises the member (role plus limits) and then
+calls `wallets.withdraw` as the wallet's owner, while `account_ledger.actor` records the spender.
+Before this, a real spender got `WALLET_NOT_FOUND` — `accounts:smoke` hid it by stubbing
+`withdraw`. Do not "fix" this by provisioning wallets under member addresses: the wallet belongs
+to the account, not to a person.
+
+### The daily total is summed in USD
+
+`payoutTotalLast24h` sums `account_ledger.amount_usd`, never `amount`. Native units are not
+comparable across assets: 500 XLM and 500 USDC are both "500" in their own column and about
+$59 against $500. `recordLedger` writes `amountUsd` at insert time for the same reason — the
+old code patched the column afterwards with an `UPDATE`, which left a window where a row had
+no dollar value.
+
+### Proving it
+
+```bash
+npm run family:smoke   # 19 checks: routing, roles, self-approval, ceiling, expiry, USD maths
+```
+
+Real Postgres, real repositories, real arithmetic; only `withdraw`, `get` and `provision` are
+stubbed. Note the vendor throttles our key with `429 2423 Too many failed API key requests` after
+a burst of 4xx responses, which breaks `custody:smoke` and `agents:smoke` for a few minutes. Space
+those two out.

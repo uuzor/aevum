@@ -250,3 +250,29 @@ export interface AgentKeyRow {
   created_at: Date
   updated_at: Date
 }
+
+export type PayoutRequestState = 'pending' | 'approved' | 'denied' | 'expired' | 'executed' | 'failed'
+
+export interface PayoutRequestRow {
+  id: string
+  account_id: string
+  wallet_id: string
+  requested_by: string
+  asset_id: string
+  asset_symbol: string
+  amount: string
+  amount_usd: string
+  recipient_address: string
+  memo: string | null
+  network: string
+  idempotency_key: string
+  state: PayoutRequestState
+  required_approvals: number
+  decided_by: string | null
+  decided_at: Date | null
+  reason: string | null
+  withdrawal_id: string | null
+  expires_at: Date
+  created_at: Date
+  updated_at: Date
+}

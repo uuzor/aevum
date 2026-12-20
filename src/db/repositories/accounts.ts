@@ -143,20 +143,23 @@ export async function recordLedger(
     kind: 'top_up' | 'payout' | 'reserve' | 'fee'
     amount: string
     asset: string
+    /** What the movement was worth when it happened. Required for payouts. */
+    amountUsd?: number | null
     reference: string | null
     actor: string | null
     memo: string | null
   },
 ): Promise<AccountLedgerRow> {
   const rows = await db.query<AccountLedgerRow>(
-    `INSERT INTO account_ledger (account_id, wallet_id, kind, amount, asset, reference, actor, memo)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+    `INSERT INTO account_ledger (account_id, wallet_id, kind, amount, asset, amount_usd, reference, actor, memo)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
     [
       input.accountId,
       input.walletId,
       input.kind,
       input.amount,
       input.asset,
+      input.amountUsd ?? null,
       input.reference,
       input.actor,
       input.memo,
@@ -181,14 +184,30 @@ export async function listLedger(
  * own number, used to refuse before the vendor's ceiling has to; it is not a
  * substitute for the ceiling.
  */
+/**
+ * Sums `amount_usd`, not `amount`. Native units are not comparable across assets:
+ * 100 XLM and 100 USDC are both "100" in their own column and two orders of
+ * magnitude apart in dollars.
+ */
 export async function payoutTotalLast24h(db: Queryable, accountId: string): Promise<string> {
   const row = await db.one<{ total: string }>(
-    `SELECT COALESCE(SUM(amount), 0)::text AS total
+    `SELECT COALESCE(SUM(amount_usd), 0)::text AS total
        FROM account_ledger
       WHERE account_id = $1 AND kind = 'payout' AND created_at > now() - interval '24 hours'`,
     [accountId],
   )
   return row?.total ?? '0'
+}
+
+/** The hourly velocity limit counts payouts, so it needs a count and not a total. */
+export async function payoutCountLastHour(db: Queryable, accountId: string): Promise<number> {
+  const row = await db.one<{ count: string }>(
+    `SELECT count(*)::text AS count
+       FROM account_ledger
+      WHERE account_id = $1 AND kind = 'payout' AND created_at > now() - interval '1 hour'`,
+    [accountId],
+  )
+  return Number(row?.count ?? '0')
 }
 
 /** A wallet row scoped to an account, so a payout cannot name a stranger's wallet. */

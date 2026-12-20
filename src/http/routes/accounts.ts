@@ -10,10 +10,12 @@ import { asObject, requiredString } from '../validate.ts'
 const WINDOW_MS = 5 * 60 * 1000
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ROLES: readonly AccountRole[] = ['approver', 'spender', 'viewer']
+const REQUEST_STATES = ['pending', 'approved', 'denied', 'expired', 'executed', 'failed'] as const
 
 export function registerAccountRoutes(app: FastifyInstance, deps: AppDependencies): void {
   if (deps.accounts === undefined) return
   const accounts = deps.accounts
+  const requests = deps.payoutRequests
   const writePerOwner = createRateLimiter({ limit: 30, windowMs: WINDOW_MS })
 
   app.post('/accounts', async (request, reply) => {
@@ -118,6 +120,90 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AppDependencie
   })
 
   /**
+   * The family path. Below the limit this pays at once and returns `executed`;
+   * above it, it opens a request the owner has to approve. One route, because
+   * the child should not have to know which case they are in.
+   */
+  app.post('/accounts/:id/payout-requests', async (request, reply) => {
+    if (requests === undefined) throw new ValidationError('payoutRequests', 'approvals are not configured')
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    const idempotencyKey = requireIdempotencyKey(request.headers['idempotency-key'])
+    enforceRateLimit(writePerOwner, `owner:${session.address}`)
+
+    const params = request.params as { id: string }
+    const body = asObject(request.body)
+
+    const result = await requests.request(
+      session.address,
+      requireUuid(params.id),
+      requireUuid(requiredString(body, 'walletId', 64)),
+      {
+        assetId: requiredString(body, 'assetId', 128),
+        amount: requiredString(body, 'amount', 64),
+        recipientAddress: requiredString(body, 'recipientAddress', 128),
+        ...(body.memo === undefined ? {} : { memo: readLabel(body.memo) }),
+      },
+      idempotencyKey,
+      session.network,
+    )
+
+    return reply.status(result.outcome === 'executed' ? 202 : 201).send(result)
+  })
+
+  app.get('/accounts/:id/payout-requests', async (request) => {
+    if (requests === undefined) throw new ValidationError('payoutRequests', 'approvals are not configured')
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    const query = request.query as { state?: string }
+    return {
+      requests: await requests.list(
+        session.address,
+        requireUuid((request.params as { id: string }).id),
+        query.state === undefined ? undefined : readRequestState(query.state),
+      ),
+    }
+  })
+
+  app.get('/accounts/:id/payout-requests/:requestId', async (request) => {
+    if (requests === undefined) throw new ValidationError('payoutRequests', 'approvals are not configured')
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    const params = request.params as { id: string; requestId: string }
+    return {
+      request: await requests.get(
+        session.address,
+        requireUuid(params.id),
+        requireUuid(params.requestId),
+      ),
+    }
+  })
+
+  app.post('/accounts/:id/payout-requests/:requestId/approve', async (request) => {
+    if (requests === undefined) throw new ValidationError('payoutRequests', 'approvals are not configured')
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    const params = request.params as { id: string; requestId: string }
+    return await requests.approve(
+      session.address,
+      requireUuid(params.id),
+      requireUuid(params.requestId),
+      session.network,
+    )
+  })
+
+  app.post('/accounts/:id/payout-requests/:requestId/deny', async (request) => {
+    if (requests === undefined) throw new ValidationError('payoutRequests', 'approvals are not configured')
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    const params = request.params as { id: string; requestId: string }
+    const body = request.body === undefined || request.body === null ? {} : asObject(request.body)
+    return {
+      request: await requests.deny(
+        session.address,
+        requireUuid(params.id),
+        requireUuid(params.requestId),
+        body.reason === undefined ? undefined : readLabel(body.reason),
+      ),
+    }
+  })
+
+  /**
    * An agent budget is a policy pinned to a vendor key id. The key itself is
    * minted in the Fystack dashboard (wallet-scoped keys have no API), so this
    * records an existing key and wraps it in a budget.
@@ -182,6 +268,13 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AppDependencie
 function requireUuid(value: string): string {
   if (!UUID_PATTERN.test(value)) throw new AccountError('ACCOUNT_NOT_FOUND', 'account not found')
   return value
+}
+
+function readRequestState(raw: unknown): (typeof REQUEST_STATES)[number] {
+  if (typeof raw !== 'string' || !REQUEST_STATES.includes(raw as never)) {
+    throw new ValidationError('state', `state must be one of ${REQUEST_STATES.join(', ')}`)
+  }
+  return raw as (typeof REQUEST_STATES)[number]
 }
 
 function readKind(raw: unknown): 'household' | 'team' {
