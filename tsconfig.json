@@ -16,7 +16,7 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/**/*.ts", "scripts/**/*.ts"],
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "api/**/*.ts"],
   // These smoke scripts import `web/src` modules, which are written for the
   // bundler's extensionless resolution. Pulling them into this program makes
   // every one of those imports a TS2835. `web/` has its own tsconfig that
@@ -24,6 +24,9 @@
   "exclude": [
     "scripts/send_smoke.ts",
     "scripts/swap_smoke.ts",
-    "scripts/aqua_route_smoke.ts"
+    "scripts/aqua_route_smoke.ts",
+    "scripts/yield_smoke.ts",
+    "scripts/vault_web_smoke.ts",
+    "scripts/batch_web_smoke.ts"
   ]
 }

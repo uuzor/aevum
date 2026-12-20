@@ -36,6 +36,43 @@ export function registerWalletRoutes(app: FastifyInstance, deps: AppDependencies
       .send({ wallet: result.wallet, replayed: result.replayed })
   })
 
+  app.get('/wallets/:id', async (request) => {
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    const params = request.params as { id: string }
+    return { wallet: await deps.wallets.get(session.address, requireUuid(params.id), session.network) }
+  })
+
+  /**
+   * Re-requesting a ceiling is how an account changes its limits, and how an
+   * operator retries after a vendor refusal. The response says what is actually
+   * in force, which is usually "pending_approval" until a human signs.
+   */
+  app.post('/wallets/:id/ceiling', async (request, reply) => {
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    const idempotencyKey = requireIdempotencyKey(request.headers['idempotency-key'])
+    void idempotencyKey
+    enforceRateLimit(provisionPerOwner, `owner:${session.address}`)
+
+    if (deps.ceilings === undefined) throw new WalletError('CEILING_UNAVAILABLE', 'ceilings are not configured')
+
+    const params = request.params as { id: string }
+    const wallet = await deps.wallets.get(session.address, requireUuid(params.id), session.network)
+    const body = request.body === undefined || request.body === null ? {} : asObject(request.body)
+
+    const spec = readCeilingSpec(body)
+    const ceiling = await deps.ceilings.request(wallet.id, spec)
+    return reply.status(202).send({ ceiling })
+  })
+
+  app.post('/wallets/:id/ceiling/reconcile', async (request) => {
+    const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
+    if (deps.ceilings === undefined) throw new WalletError('CEILING_UNAVAILABLE', 'ceilings are not configured')
+
+    const params = request.params as { id: string }
+    const wallet = await deps.wallets.get(session.address, requireUuid(params.id), session.network)
+    return { ceiling: await deps.ceilings.reconcile(wallet.id) }
+  })
+
   app.get('/wallets', async (request) => {
     const session = await deps.auth.authenticate(requireBearer(request.headers.authorization))
     return { wallets: await deps.wallets.list(session.address, session.network) }
@@ -86,6 +123,58 @@ export function registerWalletRoutes(app: FastifyInstance, deps: AppDependencies
 function requireUuid(value: string): string {
   if (!UUID_PATTERN.test(value)) throw new WalletError('WALLET_NOT_FOUND', 'wallet not found')
   return value
+}
+
+function readCeilingSpec(body: Record<string, unknown>) {
+  const perTransactionUsd = readUsd(body.perTransactionUsd, 'perTransactionUsd', 200)
+  const dailyUsd = readUsd(body.dailyUsd, 'dailyUsd', 500)
+  if (perTransactionUsd > dailyUsd) {
+    throw new ValidationError('dailyUsd', 'dailyUsd must be at least perTransactionUsd')
+  }
+
+  const hourlyCount = body.hourlyCount === undefined ? 10 : Number(body.hourlyCount)
+  if (!Number.isInteger(hourlyCount) || hourlyCount <= 0 || hourlyCount > 1000) {
+    throw new ValidationError('hourlyCount', 'hourlyCount must be a whole number from 1 to 1000')
+  }
+
+  const assets = readAssets(body.assets)
+  const autoApproveKeyId =
+    body.autoApproveKeyId === undefined || body.autoApproveKeyId === null
+      ? (process.env.FYSTACK_API_KEY_ID?.trim() || null)
+      : readKeyId(body.autoApproveKeyId)
+
+  return { perTransactionUsd, dailyUsd, hourlyCount, assets, autoApproveKeyId }
+}
+
+function readUsd(raw: unknown, field: string, fallback: number): number {
+  if (raw === undefined || raw === null) return fallback
+  const value = Number(raw)
+  if (!Number.isFinite(value) || value <= 0 || value > 1_000_000) {
+    throw new ValidationError(field, `${field} must be a positive number`)
+  }
+  return value
+}
+
+/** An empty list would mean "no asset may leave", which is never what a caller means. */
+function readAssets(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return ['USDC', 'XLM']
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 10) {
+    throw new ValidationError('assets', 'assets must be a non-empty array of at most 10 symbols')
+  }
+  return raw.map((entry) => {
+    if (typeof entry !== 'string' || !/^[A-Z0-9]{2,12}$/.test(entry)) {
+      throw new ValidationError('assets', 'each asset must be an uppercase symbol')
+    }
+    return entry
+  })
+}
+
+function readKeyId(raw: unknown): string | null {
+  if (raw === null) return null
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    throw new ValidationError('autoApproveKeyId', 'autoApproveKeyId must be a vendor key id or null')
+  }
+  return raw.trim()
 }
 
 function readWalletType(raw: unknown): WalletType | undefined {

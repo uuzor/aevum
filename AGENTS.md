@@ -5,6 +5,23 @@
 - Frontend: `web/` (Next.js 16 + Turbopack), `npm run dev` inside `web/`.
 - Stellar: testnet, USDC issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`.
 
+## One chain: Stellar
+The EVM build (QDay Aevum, tUSD8, the SessionVault, the merchant checkout and its relayer) was
+removed wholesale, not left switched off. What went: `web/src/lib/**` (the `usePay` store, wagmi
+config, viem network switcher, invoices server), `web/src/components/{useToken,Header,Icons}.tsx`,
+the `(pay)/{agents,market,request}` and `(site)/**` routes, `api/{relay,invoices}`, and the
+`wagmi`/`viem`/`@rainbow-me/rainbowkit`/`@qday/sdk` dependencies. `@aevum-kit/aevum` was listed in
+`web/package.json` but never existed in this repo, which is why `npm install` and the dev server
+failed outright; nothing imports it now.
+Consequences worth knowing:
+- `src/app/providers.tsx` is React Query plus the Cavos provider. There is no wallet-connect modal,
+  no chain switcher, and no `NetworkProvider`; the Stellar network lives in `@/aevum/network`.
+- The Earn tab replaced the merchant/agents surfaces. If a feature needs an address-to-address
+  payment, it is a Stellar operation in `@/aevum/stellar`, not a contract call.
+- Light/dark survived: it was the only thing the EVM store was still doing for the Stellar screens.
+- `web/pnpm-lock.yaml` was regenerated with `npx pnpm@9 install --lockfile-only`. Do not run
+  `npm install` in `web/`: it would write a second lockfile for a pnpm tree.
+
 ## Two package managers, one repo
 `web/node_modules` is a **pnpm** tree; the root `node_modules` is **npm**. Browser packages
 (`@stellar/stellar-sdk`, `@cavos/kit`) are installed at the root with npm, which Turbopack cannot
@@ -23,8 +40,8 @@ pnpm refuses to relink it.
 - `BalanceCard` is Stellar-only: the number is the connected account's USDC from Horizon
   (`useCavosAdapter()` + `useAccount()`), and its states are the real ones — signed out, reading,
   Horizon error, unfunded account, no USDC trustline. There is no estimate and no demo balance. The
-  old EVM states (wrong network, SessionVault savings, faucet) are gone; `RecentActivity` is still
-  EVM-backed and is the remaining thing to port.
+  old EVM states (wrong network, SessionVault savings, faucet) are gone, and `RecentActivity` reads
+  Horizon like the Activity page does.
 - Send opens `SendSheet`, which only chooses a rail: `/send` (on-chain) or `/bank` (Gaian payout). `/bank` lives outside the `(pay)` group on purpose — its own layout imports
   `pay.css` and renders no sidebar — and it needs two things the card does not: an API session
   (`signIn(adapter)`) and a Gaian user (`api.ramp.ensureUser()`). KYC state is read back from Gaian;
@@ -205,9 +222,9 @@ pnpm refuses to relink it.
   signed out, reading, unreadable account, unfunded account, payment-scan error, empty, rows —
   and checks "not on the ledger" before the payment scan, because Horizon 404s that scan and
   react-query then retries it: without the early check a fresh address sits on "Reading…".
-- The old activity pipeline in `web/src/lib/pay/live.ts` (wagmi, `eth_getLogs`, tUSD8) is dead:
-  nothing on the Pay pages reads `txns` from `usePay()` any more. `/savings` is the one page still
-  written against that store. Do not build new screens on it.
+- The EVM layer is gone, not deprecated: `web/src/lib/` no longer exists, and with it `usePay`,
+  wagmi, viem, RainbowKit and the merchant checkout. Everything the app reads now comes from
+  `web/src/aevum/` over Horizon or Soroban RPC. There is no EVM store to fall back on.
 - `.pay button` in `pay.css` is a reset that is one class heavier than a single-class button rule,
   so a component button loses its fill and padding to it. `pay-ib` and `pay-connect-btn` both
   restate what the reset takes (`button.pay-connect-btn`, `button.pay-connect-btn.sm`). Check any
@@ -251,10 +268,105 @@ pnpm refuses to relink it.
   reaches no feed yet. The receipt and its explorer link are the record; accrued fees are
   `npm run collector:status`.
 
+## The batch-pay contract
+- `contracts/batch-pay` is the only contract; testnet `CBPNCFRPO6G2FSPKN6H4JKYNWDOG4SY5CCYJ7PZ362JW4Q6UIWK6SD76`,
+  30 bps, ceiling 200. `npm run contracts:deploy|smoke`, `Contracts.md` is the reference.
+- It exists for the **fee**, not for batching: a classic transaction already carries N `payment`
+  operations, one signature, one base fee, and it shows up in the activity feed. Use
+  `Operation.payment[]` for a user paying several addresses; use the contract when a merchant or the
+  API is settling and the 30 bps is the product. Do not route user sends through it.
+- Contract struct args are ScMaps with **symbol** keys in canonical (alphabetical) order.
+  `nativeToScVal(obj, {type: 'map'})` produces string keys and the host answers
+  `Error(Value, UnexpectedType)`.
+- Build the wasm with `npm run contracts:build`: it targets `wasm32v1-none` and sets
+  `STELLAR_CLI_VERSION=30.0.0`, without which `soroban-sdk` 30's build script exits with "requires
+  stellar-cli v30.0.0+".
+- The Rust toolchain is not part of the Node install. If `cargo` is missing, the contract cannot be
+  built or tested, and that is a toolchain gap, not a code failure.
+
+## Vault contract
+- `contracts/vault` — deposit/withdraw/rebalance/fees, 17 tests, wasm builds at ~36KB.
+- NAV is tracked `Idle` + venue `value_of`, never `token.balance(this)`: that is what defeats the
+  donation/inflation attack, and the test asserts it.
+- `rebalance` is permissionless and atomic: it executes the list then re-checks buffer,
+  concentration, venue capacity and APR floor, reverting the whole list if any invariant breaks.
+- Fees mint shares (management per second on NAV, performance above a persisted high-water mark).
+  No `upgrade`, no `sweep`, no `withdraw_to` — the admin can only change policy.
+- Venue interface: `deposit/withdraw/value_of/capacity/supply_apr`. The vault pre-authorises a
+  venue's withdraw with `authorize_as_current_contract`, because the vault is a contract earlier in
+  the call stack; deposits need no auth escalation (vault transfers, venue verifies its balance).
+- `contracts/blend-adapter` talks to a real Blend v2 pool: `submit` with a `Request`, positions read
+  back from the pool after every call rather than trusted from the request.
+- Gotchas, each of which cost a cycle: `Positions` is a struct of three maps (`liabilities`,
+  `collateral`, `supply`), not a flat map; `bstop_rate` is 1e7-scaled, not bps; `submit` requires
+  `spender.require_auth()` plus a pre-authorised nested `transfer`.
+- `npm run vault:smoke` deploys both to testnet against Blend's pool `CCEBVDYM…` (XLM reserve) and
+  proves deposit → rebalance → withdraw. Testnet occasionally rejects the first submission of a
+  fresh contract with no diagnostic events (footprint race); the script retries once, which is safe
+  because a Soroban tx is atomic.
+- Testnet pool is ~98% utilised, so its APR is ~254% — a stress case, never a forecast.
+
+## Vault from the browser (Cavos wallet)
+- `web/src/aevum/stellar/vault.ts` is the client the Earn tab uses: `readVault`, `depositToVault`,
+  `withdrawFromVault`. Wired through `web/src/aevum/queries/useVault.ts` and
+  `web/src/components/pay/VaultSheet.tsx`.
+- The embedded wallet can sign an envelope but not a Soroban auth entry. That is enough: the
+  simulation returns `sorobanCredentialsSourceAccount` entries for a source that is also the
+  contract's `require_auth` subject, so signing the envelope authorises the call. Do not add auth
+  entries; if a simulation ever returns an `address` credential for the source, `vault.ts` rebuilds
+  the transaction with converted entries instead.
+- **Simulation under-reports `withdraw`'s instructions.** A tx declaring the simulated 1.86M
+  instructions still traps with `OutOfFuel` on chain. `vault.ts` inflates the simulated limits and
+  the resource fee by 1.5x. Without that margin deposit passes and withdraw fails; the fee is a cap,
+  so the headroom costs nothing when unused.
+- `clearOperations()` on a builder also drops the Soroban footprint — a rebuilt op needs
+  `setSorobanData` put back or the contract traps on its first storage access.
+- `npm run vault:web-smoke` proves the whole path against the live testnet vault
+  `CBPT5DEEODC6…` with a keypair adapter that can only sign an envelope.
+- `NEXT_PUBLIC_VAULT_ADDRESS` + `NEXT_PUBLIC_SOROBAN_RPC_URL` turn the Earn tab on; empty address
+  renders an explanation instead of a balance.
+
+## Batch send
+- No contract: Stellar puts 100 operations in one transaction and commits them together, so
+  `web/src/aevum/stellar/batch.ts` repeats the ordinary `payment` op and pays one fee per op.
+- Duplicate addresses are merged into one operation (same total, fewer ops, one credit).
+- Every recipient is read from Horizon *before* signing: an unfunded address needs XLM and at least
+  1 XLM (create-account), a non-native asset needs a trustline there. One bad row fails the batch
+  atomically, so it is checked while the user can still fix it.
+- `MAX_BATCH_RECIPIENTS = 20` in the UI; the protocol limit is 100.
+- `npm run batch:web-smoke` proves 2 ops in one signed transaction, two accounts created, merging,
+  and the self-payment refusal.
+
+## Vault (tiers)
+- `VAULT.md` is the spec: three vaults over one Blend-family adapter, differing only in policy.
+- Measured 2026-12-16: only four USDC venues are quotable — Blend Fixed 0.0008% ($11.5M free),
+  Blend Etherfuse 0.045% ($4.7k), Precept 0.000% ($50.8k, unaudited), YieldBlox 3.034% ($17.3k free,
+  66% utilised, no audit, no stated status). Everything else is dead, not a lender, or a different
+  asset.
+- The binding constraint is venue free liquidity, not demand: Growth (70% YieldBlox) caps at half of
+  YieldBlox's free liquidity, ~$8.7k today. Say this before anyone builds a screen that implies scale.
+- EURC and XLM legs are excluded from a USDC vault: price exposure a dollar NAV cannot hedge, and
+  $263/$4.8k of free liquidity.
+
+## Yield (read-only engine)
+- `web/src/aevum/yield/` is rate model + venue adapters + risk labels + router; `YIELD.md` is the
+  measured reference and `npm run yield:smoke` re-measures it.
+- `config.util` on a Blend-family reserve is a **target** utilisation, not the current one. Current
+  utilisation is `dSupply·dRate / (bSupply·bRate)`. Suppliers earn `borrowRate × utilisation ×
+  (1 − bstop_rate)`; read it the naive way and an empty pool looks like it pays 0.7%.
+- Live state as of 2026-12-16: Blend Fixed 0.0009% APY on $11.5M supplied / $21k borrowed, Blend
+  Etherfuse 0.045% on $5.5k, Precept 0.0000% on $51k. DeFindex vaults are deployed but never
+  initialised (`Error(WasmVm, MissingValue)`), the testnet Blend pool has a config and no reserves,
+  Curve's USD3 pool (`CCCIPCJD…`) is live but pays fees on volume, which the chain does not expose as an APR, and Spectra has no Stellar deployment.
+  Do not quote a venue that has not answered, and re-probe an id before writing it down: I once
+  recorded Curve's pool as checksum-invalid when the fault was my own transcription.
+- Execution (`submit`/`supply`) is deliberately unwritten: there is no venue with liquidity to test
+  it against, and a signing path that has never run is worse than none.
+
 ## Verification habits
 `npx tsc --noEmit` in `web/` and at the root; `npm run auth:smoke`, `npm run wallets:smoke`,
 `npm run ramp:smoke`, `npm run send:smoke`, `npm run swap:smoke`, `npm run aqua:smoke` and
-`npm run db:smoke` at the root. `send:smoke` imports
+`npm run db:smoke` at the root, and `npm run contracts:test` for the contract. `send:smoke` imports
 the web modules themselves, which is why it runs through `scripts/ts-resolve.mjs`: Node does not
 resolve the extensionless imports that Next does.
 Live proofs are expected: testnet Horizon reads, real ledger numbers, not mocks.
@@ -290,9 +402,233 @@ Live proofs are expected: testnet Horizon reads, real ledger numbers, not mocks.
   typecheck at the commit this was written on.
 - Light/dark lives on `<html data-pay-theme>` and nowhere else: `src/app/layout.tsx` runs an
   inline script before paint (stored choice, else `prefers-color-scheme`), `pay.css` keys the light
-  palette off `[data-pay-theme="light"] .pay`, and `setTheme` in `src/lib/pay/store.tsx` writes the
-  attribute plus `localStorage["aevum-pay-theme"]`. The header toggle is `components/pay/ThemeToggle.tsx`.
+  palette off `[data-pay-theme="light"] .pay`, and the `usePayTheme` hook inside
+  `components/pay/ThemeToggle.tsx` writes the attribute plus `localStorage["aevum-pay-theme"]`.
+  That hook is deliberately local: the theme used to live in the EVM store, and nothing else needs
+  it, so it did not get a provider of its own.
   Do not put `data-theme` back on the `.pay` wrapper: pages without the pay shell (`send`, `bank`,
   `receive`) have no store to read it from and would stay dark.
   `<html>` carries `suppressHydrationWarning` for that attribute alone; removing it brings back a
   real React mismatch warning.
+
+## Custody ceilings and shared accounts
+
+Everything below was established against the live Fystack sandbox and Stellar testnet, not read
+from the vendor docs. The docs are wrong in several places that matter, so treat these as the
+facts of record.
+
+### The policy vocabulary that actually validates
+
+`withdrawal.create` is the only trigger action used. These conditions are accepted by
+`POST /policies/rules/validate`:
+
+```
+withdrawal.value_usd > 200                                        # per-payout cap
+wallet.projected_outflow_24h + withdrawal.value_usd > 500         # rolling 24h cap
+wallet.withdrawal_count_1h > 10                                   # hourly count cap
+withdrawal.asset_symbol not in ['USDC', 'XLM']                    # asset allow-list
+principal.initiator_type == "api_key" && principal.api_key_id in ["<id>"] && ...
+```
+
+The arithmetic form is the important one: `projected_outflow_24h` alone is the outflow *before*
+this withdrawal, so adding `withdrawal.value_usd` is what turns it into a cap on the total after
+this one. Without the addition the cap leaks by one payout.
+
+### Every policy string is charset-restricted
+
+Names, policy descriptions and rule descriptions all accept only
+`[A-Za-z0-9 .,!?-_]`. A `$`, `+`, `/` or `:` anywhere in any of them fails the whole create with
+a bare `2407 validation error`. That is why `ceilingPolicyName` joins assets with `-`, and why
+`isPolicyText` exists: check the strings yourself and fail with a reason instead of debugging a
+2407. The smoke asserts it.
+
+### Creating a policy is two approvals, not one
+
+1. `POST /workspaces/:ws/policies` → `{status: "pending_approval", policy: {id}, approval_request_id}`.
+   Note the policy is **nested** under `policy`; reading `data.id` gives `undefined`.
+2. The policy is not evaluated until a human approves it. Until then `status` is `pending`.
+3. `PUT /policies/:id/wallets` on a **pending** policy is refused. Attaching wallets is a second,
+   separate approval that only works once the policy is active.
+
+So `CeilingService.request` creates and stops at `pending_approval`; `reconcile` performs the
+attach once the vendor reports the policy active. Do not "simplify" this into one call.
+
+A `pending` policy also comes back with no `rules` and no `wallet_ids` arrays at all, so both are
+optional in the type and every read guards with `?? []`.
+
+### ALLOW bypasses approval, so it is never emitted blind
+
+An `ALLOW` rule lets a payout skip approval entirely. `buildCeilingRules` emits one only when
+`FYSTACK_API_KEY_ID` is set, pinned to that key. With no key configured it emits DENY rules only,
+and every payout inside the caps needs a human — which is the correct failure mode.
+
+### Wallet creation works; two of the three types are gated
+
+`standard` wallets mint freely and in about ten seconds — proven end to end through
+`provision()`, which returns a `ready` wallet with a real address and a paid reserve. The
+gates are on the other two:
+
+| attempt | result |
+| --- | --- |
+| `mpc` | `403 2414 Your current plan allows up to 2 MPC wallets` — both slots are used by the two existing wallets |
+| `hd_mpc` | `400 2421 hd master wallet requires exactly one server cosigner` |
+| `standard` | works |
+
+`GET /wallets/hd-master` returns `{"exists": false}` on this workspace, which is why anything
+HD-derived needs dashboard setup first. `2421` maps to `COSIGNER_REQUIRED` and `2414` to
+`WALLET_LIMIT_REACHED`, so a caller gets the remedy rather than a bare 400.
+
+### `creation-status` is not an existence check
+
+`GET /wallets/creation-status/:id` answers **`2417 Key not found` for wallets that work
+perfectly** — including the treasury wallet this project has been paying out of for weeks. Its
+`success` state may never arrive. Gating readiness on it once left every new wallet stuck in
+`pending` forever; that was a real bug, fixed by asking a different question:
+
+```ts
+// a wallet that returns a deposit address is a wallet that exists
+const deposit = await fystack.getDepositAddress(walletId, { addressType: 'stellar' })
+```
+
+Use `getDepositAddress` or `getBalances` to decide whether a wallet exists, and keep
+`creation-status` for nothing at all. `failStalePendingWallets` is the backstop for a wallet that
+never becomes readable, not a substitute for the check.
+
+### Wallet names are unique per workspace
+
+`POST /wallets` fails with "Wallet with this name already exists" on a repeat. `walletName` appends
+a suffix derived from the idempotency key, so two children labelled "kid" do not collide and a
+retry after a failed create does not either.
+
+### Attaching a policy can be refused for reasons that mean "not yet"
+
+`PUT /workspaces/:ws/policies/:id/wallets` refuses with `2410 this policy already has a pending
+change awaiting approval` while any earlier change is unsigned, and with "one or more wallets do
+not exist or do not belong to this workspace" for a wallet minted moments ago that the vendor has
+not indexed yet. Both are retryable, so `CeilingService.request` records `pending_approval` with
+the reason and lets `reconcile` try again — only a rule or create failure is terminal.
+
+### Two layers of limit, and the ceiling sits above the limit
+
+`account_limits` is ours and changes in-app; `wallet_ceilings` is the vendor's and is
+approval-gated. `ceilingFor` multiplies the product limit by `CEILING_HEADROOM` (1.25) on purpose:
+our layer refuses first, so a bug in it is bounded by the gap rather than by the whole balance,
+and changing our limits never needs a vendor approval to stay safe. A ceiling *below* the limit
+would make our own UX lie about what is possible.
+
+### The funder is what makes a new wallet usable
+
+A fresh Stellar account holds nothing, so its first withdrawal fails with
+`Insufficient balance. Required: 0.01 XLM, Available: 0 XLM` — `scripts/wallets_smoke.ts` shows
+exactly that on a wallet nobody funded. `src/wallets/funder.ts` sends 1 XLM base reserve plus 0.5
+per trustline, records the first tx hash as audit evidence, and is idempotent: a second call for a
+funded address sends nothing. It needs `STELLAR_FUNDER_SECRET` to hold a little XLM.
+
+### An agent is a key, not a person
+
+An API key has no workspace role, cannot sign in and cannot be a member, so `principal.role` never
+matches it. Agent budgets are pinned on `principal.initiator_type == "api_key"` **and**
+`principal.api_key_id`, and the key id is sanitised before it goes into a condition string. Keys
+are minted in the dashboard (wallet-scoped keys have no API), so `agent_keys` records an existing
+key id and the budget around it.
+
+### Running the proofs
+
+```bash
+npm run custody:smoke   # ceiling rules, live policy create, funder on testnet
+npm run accounts:smoke  # roles, limits, ledger, HTTP routes
+npm run agents:smoke    # agent budget rules and live policy create
+```
+
+`custody:smoke --attach` also queues a wallet attachment for approval. All three leave rows behind
+in Postgres, and the two policy smokes leave a policy pending approval in the dashboard.
+
+## The family flow (payout requests)
+
+`src/accounts/limits.ts` holds the whole decision as a pure function, and
+`src/accounts/requests.ts` is the queue around it. Nothing here touches the ceiling: an
+approval raises our dial, never the vendor's wall.
+
+### One decision function, two kinds of breach
+
+`decidePayout({ limits, ceiling, symbol, usd, spentTodayUsd, countLastHour })` returns
+`allowed`, `approval_required` or `refused`, plus the rule that produced it:
+
+| breach | outcome | why |
+| --- | --- | --- |
+| per-payout or daily **limit** | `approval_required` | our dial, so a person can raise it for one payout |
+| hourly count | `approval_required` | same dial |
+| per-payout or daily **ceiling** | `refused` | the vendor's wall, which no approval can move |
+| asset not allowed, or unpriced | `refused` | nothing to approve; the answer is no |
+
+The ordering is deliberate. A ceiling breach is checked *before* a limit breach, so a payout
+above the hard cap is refused rather than escalated — offering an approval that is certain to
+be rejected at signing would be a lie. `family:smoke` asserts that a refused payout leaves no
+request row and never reaches the vendor.
+
+### `POST /accounts/:id/payout-requests` is the only payout entry the child needs
+
+Below the limit it pays immediately and returns `{outcome: 'executed'}`; above it, it opens a
+request and returns `{outcome: 'pending'}`. The child does not have to know which case they are
+in, and the idempotency key covers both.
+
+### Invariants the queue enforces
+
+- **Nobody approves their own request**, owner included (`SELF_APPROVAL`). An owner who wants to
+  spend past a limit raises the limit, which is audited separately. Only `owner` and `approver`
+  may decide.
+- **A request expires** (`REQUEST_TTL_MS`, 24h). The USD figure is frozen at request time, so a
+  rate move cannot make an old request approvable. Approving a stale one returns `REQUEST_EXPIRED`
+  and marks it expired; `expireStale()` retires the rest.
+- **A denial is final.** Approving afterwards returns `REQUEST_NOT_PENDING`.
+- **The reason survives.** `reason` says why the request exists, and denial, failure and expiry
+  overwrite it with how it ended. It is never null on a pending row.
+
+### The spender is authorised, the owner signs
+
+The vendor looks a wallet up by the address that owns it, and every child wallet is provisioned
+under the account owner's address. So `execute` authorises the member (role plus limits) and then
+calls `wallets.withdraw` as the wallet's owner, while `account_ledger.actor` records the spender.
+Before this, a real spender got `WALLET_NOT_FOUND` — `accounts:smoke` hid it by stubbing
+`withdraw`. Do not "fix" this by provisioning wallets under member addresses: the wallet belongs
+to the account, not to a person.
+
+### The daily total is summed in USD
+
+`payoutTotalLast24h` sums `account_ledger.amount_usd`, never `amount`. Native units are not
+comparable across assets: 500 XLM and 500 USDC are both "500" in their own column and about
+$59 against $500. `recordLedger` writes `amountUsd` at insert time for the same reason — the
+old code patched the column afterwards with an `UPDATE`, which left a window where a row had
+no dollar value.
+
+### Proving it
+
+```bash
+npm run family:smoke   # 19 checks: routing, roles, self-approval, ceiling, expiry, USD maths
+```
+
+Real Postgres, real repositories, real arithmetic; only `withdraw`, `get` and `provision` are
+stubbed. Note the vendor throttles our key with `429 2423 Too many failed API key requests` after
+a burst of 4xx responses, which breaks `custody:smoke` and `agents:smoke` for a few minutes. Space
+those two out.
+
+### Verifying the web app in a browser
+
+Load the app through the work host (`https://work-1-…/family`), never `http://127.0.0.1:12000`.
+Next blocks `/_next/*` dev resources for origins it does not know, so a `127.0.0.1` page serves the
+server-rendered HTML and then never hydrates. It looks exactly like a broken session: `useSession()`
+reads `null` forever because React never ran. The give-away is the dev log line
+`Blocked cross-origin request to Next.js dev resource /_next/hmr`.
+
+### A limit change reaches the vendor first
+
+`accounts.updateLimits` writes the vendor ceiling **before** `upsertLimits`, and the order is load
+bearing. The other way round, a vendor refusal (a throttle, a rejected policy) left the local row
+saved while nothing had changed, so the screen said 5 USD and the vendor still held 60. Failing
+first leaves both untouched; a ceiling left loose is the safe direction, a limit that reads saved
+and is not is not.
+
+Provider failures are mapped once, in `http/app.ts`: `retryable` integration errors become
+`503 PROVIDER_BUSY` and everything else `502 PROVIDER_ERROR`. The vendor's own wording stays in the
+logs — it is written for operators, and "Too many failed API key requests" is not a sentence to put
+in front of a parent.

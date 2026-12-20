@@ -1,12 +1,15 @@
 import cors from '@fastify/cors'
 import Fastify from 'fastify'
 import type { FastifyError, FastifyInstance } from 'fastify'
+import { AccountError } from '../accounts/errors.ts'
 import { AuthError } from '../auth/errors.ts'
 import { IdempotencyConflictError } from '../db/errors.ts'
+import { isIntegrationError } from '../integrations/errors.ts'
 import { WalletError } from '../wallets/errors.ts'
 import { defaultHttpConfig } from './config.ts'
 import type { AppDependencies } from './deps.ts'
 import { AppError } from './errors.ts'
+import { registerAccountRoutes } from './routes/accounts.ts'
 import { registerAuthRoutes } from './routes/auth.ts'
 import { registerHealthRoutes } from './routes/health.ts'
 import { registerProfileRoutes } from './routes/profiles.ts'
@@ -53,6 +56,27 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
       return reply.status(error.status).send({ error: { code: error.code, message: error.message } })
     }
 
+    if (error instanceof AccountError) {
+      return reply.status(error.status).send({ error: { code: error.code, message: error.message } })
+    }
+
+    // The wallet provider's own failures. A throttle is retryable and says so;
+    // anything else is reported without leaking the vendor's wording, which is
+    // written for operators and reads as noise to a customer.
+    if (isIntegrationError(error)) {
+      if (error.retryable) {
+        return reply.status(503).send({
+          error: {
+            code: 'PROVIDER_BUSY',
+            message: 'the wallet provider is busy; try again in a minute',
+          },
+        })
+      }
+      return reply.status(502).send({
+        error: { code: 'PROVIDER_ERROR', message: 'the wallet provider refused the request' },
+      })
+    }
+
     // Raised by the repository layer when a key is replayed with a different
     // body. Mapped here once so no route has to remember to translate it.
     if (error instanceof IdempotencyConflictError) {
@@ -88,6 +112,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerProfileRoutes(app, deps)
   registerRampRoutes(app, deps)
   registerWalletRoutes(app, deps)
+  registerAccountRoutes(app, deps)
 
   return app
 }

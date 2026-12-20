@@ -130,9 +130,11 @@ export interface FystackPolicy {
   description?: string
   status: 'pending' | 'active' | 'disabled'
   version: number
-  wallet_ids: string[]
+  /** Absent on a policy that is still pending its first approval. */
+  wallet_ids?: string[]
   approval_group_id: string
-  rules: FystackPolicyRule[]
+  /** Absent on a policy that is still pending its first approval. */
+  rules?: FystackPolicyRule[]
   can_modify?: boolean
 }
 
@@ -140,6 +142,11 @@ export interface PolicyMutation {
   /** Every policy write — including attaching to a wallet — is approval-gated. */
   pendingApproval: boolean
   status: string
+}
+
+export interface PolicyCreation extends PolicyMutation {
+  policyId: string
+  approvalRequestId: string | null
 }
 
 interface Envelope<T> {
@@ -286,6 +293,11 @@ export function createFystackClient(options: FystackClientOptions) {
       return { walletId, status: data.status }
     },
 
+    /**
+     * Not an existence check: the live sandbox answers `2417 Key not found` for
+     * wallets that are fully working, so `success` may never arrive. Use
+     * `getDepositAddress` to find out whether a wallet exists.
+     */
     async getWalletCreationStatus(walletId: string): Promise<{ status: string }> {
       const data = await call<{ status?: string }>('GET', `/wallets/creation-status/${walletId}`)
       return { status: data.status ?? 'unknown' }
@@ -352,6 +364,66 @@ export function createFystackClient(options: FystackClientOptions) {
 
     async getPolicy(policyId: string): Promise<FystackPolicy> {
       return call('GET', `${workspacePath}/policies/${policyId}`)
+    },
+
+    /**
+     * Creation is approval-gated like every other policy write, so a successful
+     * call returns `pending_approval` and an approval request — not a live
+     * policy. The approval group is required and dashboard-created; discover an
+     * existing id with `listPolicies()[].approval_group_id`.
+     */
+    async createPolicy(input: {
+      name: string
+      description?: string
+      approvalGroupId: string
+      rules: ReadonlyArray<{
+        triggerAction: string
+        condition: string
+        effect: 'ALLOW' | 'DENY'
+        description?: string
+      }>
+    }): Promise<PolicyCreation> {
+      const data = await call<{
+        id?: string
+        policy_id?: string
+        status?: string
+        approval_request_id?: string
+        policy?: { id?: string; name?: string; status?: string }
+      }>(
+        'POST',
+        `${workspacePath}/policies`,
+        {
+          name: input.name,
+          ...(input.description === undefined ? {} : { description: input.description }),
+          approval_group_id: input.approvalGroupId,
+          rules: input.rules.map((rule) => ({
+            trigger_action: rule.triggerAction,
+            condition: rule.condition,
+            effect: rule.effect,
+            ...(rule.description === undefined ? {} : { description: rule.description }),
+          })),
+        },
+        { retries: 0 },
+      )
+
+      // The live response nests the created policy: { status, policy: { id, ... } }.
+      const policyId = data.policy?.id ?? data.policy_id ?? data.id
+      if (policyId === undefined) {
+        throw new IntegrationError({
+          integration: 'fystack',
+          code: 'MALFORMED_RESPONSE',
+          httpStatus: 200,
+          message: 'POST /policies returned no policy id',
+          details: data,
+        })
+      }
+
+      return {
+        policyId,
+        status: data.status ?? 'unknown',
+        approvalRequestId: data.approval_request_id ?? null,
+        pendingApproval: (data.status ?? '') === 'pending_approval',
+      }
     },
 
     async attachPolicyToWallets(policyId: string, walletIds: string[]): Promise<PolicyMutation> {

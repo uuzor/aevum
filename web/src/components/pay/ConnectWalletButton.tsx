@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCavosAdapter } from "@/aevum/wallet/useCavosAdapter";
-import { shortAddress } from "@/lib/pay/format";
+import { shortAddress } from "@/aevum/format";
 
 /**
  * The one sign-in affordance for the Pay app: carried by the accent colour so

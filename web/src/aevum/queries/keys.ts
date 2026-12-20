@@ -14,6 +14,13 @@ export const queryKeys = {
   rampOrder: (id: string) => ['ramp', 'order', id] as const,
   payoutAccounts: ['ramp', 'payout-accounts'] as const,
 
+  // Shared accounts. Named apart from `account`, which is a Horizon read.
+  accounts: ['accounts'] as const,
+  sharedAccount: (id: string) => ['accounts', id] as const,
+  sharedAccountLedger: (id: string) => ['accounts', id, 'ledger'] as const,
+  payoutRequests: (id: string, state?: string) =>
+    ['accounts', id, 'requests', state ?? 'all'] as const,
+
   // Horizon (chain). The network is part of every key: one address exists on
   // both chains, so without it a testnet balance would answer a mainnet query.
   account: (address: string) => ['chain', currentNetwork(), 'account', address] as const,

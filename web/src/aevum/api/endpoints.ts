@@ -4,11 +4,21 @@
  */
 import { ApiClient } from './client'
 import type {
+  AccountLedgerEntry,
+  AccountLimits,
+  AccountMember,
+  AccountRole,
+  AccountSummary,
+  AccountView,
   HealthResponse,
   MeResponse,
   NonceChallenge,
   OnRampQuote,
   PayoutAccountCheck,
+  PayoutPreview,
+  PayoutRequestOutcome,
+  PayoutRequestState,
+  PayoutRequestView,
   PaymentVerification,
   ProfileView,
   RampOrderPage,
@@ -87,6 +97,129 @@ export function createApi(client: ApiClient) {
 
       update: (input: { username?: string | null; avatarUrl?: string | null }): Promise<ProfileView> =>
         client.put<{ profile: ProfileView }>('/profiles/me', { body: input }).then((r) => r.profile),
+    },
+
+    accounts: {
+      list: (): Promise<AccountSummary[]> =>
+        client.get<{ accounts: AccountSummary[] }>('/accounts').then((r) => r.accounts),
+
+      create: (input: {
+        name: string
+        kind?: 'household' | 'team'
+        limits?: Partial<AccountLimits>
+      }): Promise<AccountView> =>
+        client.post<{ account: AccountView }>('/accounts', { body: input }).then((r) => r.account),
+
+      get: (id: string): Promise<AccountView> =>
+        client
+          .get<{ account: AccountView }>(`/accounts/${encodeURIComponent(id)}`)
+          .then((r) => r.account),
+
+      addMember: (
+        id: string,
+        input: { address: string; role: AccountRole },
+      ): Promise<AccountMember> =>
+        client
+          .post<{ member: AccountMember }>(`/accounts/${encodeURIComponent(id)}/members`, {
+            body: input,
+          })
+          .then((r) => r.member),
+
+      removeMember: (id: string, memberId: string): Promise<void> =>
+        client.delete<void>(
+          `/accounts/${encodeURIComponent(id)}/members/${encodeURIComponent(memberId)}`,
+        ),
+
+      updateLimits: (id: string, limits: Partial<AccountLimits>): Promise<AccountView> =>
+        client
+          .put<{ account: AccountView }>(`/accounts/${encodeURIComponent(id)}/limits`, {
+            body: limits,
+          })
+          .then((r) => r.account),
+
+      createWallet: (
+        id: string,
+        input: { label?: string },
+        idempotencyKey: string,
+      ): Promise<{ wallet: WalletView; replayed: boolean }> =>
+        client.post<{ wallet: WalletView; replayed: boolean }>(
+          `/accounts/${encodeURIComponent(id)}/wallets`,
+          { body: input, idempotencyKey },
+        ),
+
+      ledger: (id: string, limit = 50): Promise<AccountLedgerEntry[]> =>
+        client
+          .get<{ entries: AccountLedgerEntry[] }>(`/accounts/${encodeURIComponent(id)}/ledger`, {
+            query: { limit },
+          })
+          .then((r) => r.entries),
+
+      /** Would this payout pay now, ask the owner, or be refused? Nothing moves. */
+      preview: (
+        id: string,
+        input: { assetId: string; amount: string },
+      ): Promise<PayoutPreview> =>
+        client.post<PayoutPreview>(`/accounts/${encodeURIComponent(id)}/preview`, {
+          body: input,
+        }),
+    },
+
+    payoutRequests: {
+      /**
+       * The child's one call. Under the limit it pays and answers `executed`;
+       * over it, it opens a request and answers `pending`.
+       */
+      create: (
+        accountId: string,
+        input: {
+          walletId: string
+          assetId: string
+          amount: string
+          recipientAddress: string
+          memo?: string
+        },
+        idempotencyKey: string,
+      ): Promise<PayoutRequestOutcome> =>
+        client.post<PayoutRequestOutcome>(
+          `/accounts/${encodeURIComponent(accountId)}/payout-requests`,
+          { body: input, idempotencyKey },
+        ),
+
+      list: (accountId: string, state?: PayoutRequestState): Promise<PayoutRequestView[]> =>
+        client
+          .get<{ requests: PayoutRequestView[] }>(
+            `/accounts/${encodeURIComponent(accountId)}/payout-requests`,
+            { query: { state } },
+          )
+          .then((r) => r.requests),
+
+      get: (accountId: string, requestId: string): Promise<PayoutRequestView> =>
+        client
+          .get<{ request: PayoutRequestView }>(
+            `/accounts/${encodeURIComponent(accountId)}/payout-requests/${encodeURIComponent(requestId)}`,
+          )
+          .then((r) => r.request),
+
+      approve: (
+        accountId: string,
+        requestId: string,
+      ): Promise<{ request: PayoutRequestView; payout: unknown }> =>
+        client.post<{ request: PayoutRequestView; payout: unknown }>(
+          `/accounts/${encodeURIComponent(accountId)}/payout-requests/${encodeURIComponent(requestId)}/approve`,
+          {},
+        ),
+
+      deny: (
+        accountId: string,
+        requestId: string,
+        reason?: string,
+      ): Promise<PayoutRequestView> =>
+        client
+          .post<{ request: PayoutRequestView }>(
+            `/accounts/${encodeURIComponent(accountId)}/payout-requests/${encodeURIComponent(requestId)}/deny`,
+            { body: reason === undefined ? {} : { reason } },
+          )
+          .then((r) => r.request),
     },
 
     wallets: {

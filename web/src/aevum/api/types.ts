@@ -175,3 +175,115 @@ export interface HealthResponse {
   status: string
   database?: string
 }
+
+/* ---------- shared accounts ---------- */
+
+/** Ranked on the server: viewer < spender < approver < owner. */
+export type AccountRole = 'owner' | 'approver' | 'spender' | 'viewer'
+
+export interface AccountLimits {
+  perTransactionUsd: number
+  dailyUsd: number
+  hourlyCount: number
+  assets: string[]
+}
+
+export interface AccountMember {
+  id: string
+  address: string
+  role: AccountRole
+}
+
+export interface AccountWallet {
+  walletId: string
+  label: string | null
+  address: string | null
+  status: string
+  reserveFunded: boolean
+  /** The vendor's ceiling state: active, pending_approval or failed. */
+  ceilingState: string | null
+  ceilingEnforced: boolean
+}
+
+export interface AccountView {
+  id: string
+  name: string
+  kind: 'household' | 'team'
+  /** The caller's own role in this account. */
+  role: AccountRole
+  limits: AccountLimits
+  members: AccountMember[]
+  wallets: AccountWallet[]
+  /** Dollars paid out in the last 24 hours, as a decimal string. */
+  spentTodayUsd: string
+  createdAt: string
+}
+
+export interface AccountSummary {
+  id: string
+  name: string
+  kind: string
+  createdAt: string
+}
+
+/** The ledger row as stored: snake_case, because it is read straight from Postgres. */
+export interface AccountLedgerEntry {
+  id: string
+  account_id: string
+  wallet_id: string | null
+  kind: 'top_up' | 'payout' | 'reserve' | 'fee'
+  amount: string
+  asset: string
+  amount_usd: string | null
+  reference: string | null
+  actor: string | null
+  memo: string | null
+  created_at: string
+}
+
+export type PayoutRequestState =
+  | 'pending'
+  | 'approved'
+  | 'denied'
+  | 'expired'
+  | 'executed'
+  | 'failed'
+
+export interface PayoutRequestView {
+  id: string
+  accountId: string
+  walletId: string
+  requestedBy: string
+  asset: string
+  amount: string
+  amountUsd: string
+  recipientAddress: string
+  memo: string | null
+  state: PayoutRequestState
+  /** Why it needed a person, then how it ended. */
+  reason: string | null
+  requiredApprovals: number
+  approvals: string[]
+  withdrawalId: string | null
+  expiresAt: string
+  createdAt: string
+}
+
+/** What a payout would do, without doing it. */
+export interface PayoutPreview {
+  outcome: 'allowed' | 'approval_required' | 'refused'
+  limit: string | null
+  reason: string | null
+  symbol: string
+  usd: number | null
+  spentTodayUsd: number
+  remainingTodayUsd: number
+  limits: AccountLimits
+  ceiling: AccountLimits
+}
+
+export type PayoutRequestOutcome =
+  /** Under every limit: it was paid, and no request exists. */
+  | { outcome: 'executed'; payout: { withdrawal: WithdrawalView; replayed: boolean }; request: null }
+  /** Over a limit: it waits for the owner. */
+  | { outcome: 'pending'; payout: null; request: PayoutRequestView }

@@ -2,12 +2,12 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { shortAddress } from "@/aevum/format";
 import { formatAmount } from "@/aevum/money";
 import { networkConfig, useStellarNetwork } from "@/aevum/network";
 import { useAccount } from "@/aevum/queries/useChain";
 import { nativeReserve } from "@/aevum/stellar/account";
 import { useCavosAdapter } from "@/aevum/wallet/useCavosAdapter";
-import { shortAddress } from "@/lib/pay/format";
 import { ConnectWalletButton } from "./ConnectWalletButton";
 import { CopyButton } from "./CopyButton";
 import { ChevronDown, SignOutIcon } from "./icons";

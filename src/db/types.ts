@@ -28,6 +28,10 @@ export interface WalletRow {
   status: 'pending' | 'ready' | 'failed'
   reference_id: string
   request_hash: string
+  /** Null until we pay the Stellar base reserve; the account cannot hold USDC before it. */
+  reserve_funded_at: Date | null
+  reserve_xlm: string | null
+  funding_tx_hash: string | null
   created_at: Date
   updated_at: Date
 }
@@ -164,4 +168,111 @@ export interface ProviderEventRow {
   payload: unknown
   received_at: Date
   processed_at: Date | null
+}
+
+export interface WalletCeilingRow {
+  wallet_id: string
+  policy_id: string | null
+  policy_name: string
+  approval_request_id: string | null
+  state: 'requested' | 'pending_approval' | 'active' | 'failed'
+  per_transaction_usd: string
+  daily_usd: string
+  hourly_count: number
+  assets: string[]
+  auto_approve_key_id: string | null
+  last_error: string | null
+  last_checked_at: Date | null
+  created_at: Date
+  updated_at: Date
+}
+
+export interface AccountRow {
+  id: string
+  owner_address: string
+  name: string
+  kind: 'household' | 'team'
+  created_at: Date
+  updated_at: Date
+}
+
+export interface AccountMemberRow {
+  id: string
+  account_id: string
+  member_address: string
+  role: 'owner' | 'approver' | 'spender' | 'viewer'
+  created_at: Date
+}
+
+export interface AccountLimitsRow {
+  account_id: string
+  per_transaction_usd: string
+  daily_usd: string
+  hourly_count: number
+  assets: string[]
+  updated_at: Date
+}
+
+export interface AccountWalletRow {
+  id: string
+  account_id: string
+  wallet_id: string
+  label: string | null
+  created_at: Date
+}
+
+export interface AccountLedgerRow {
+  id: string
+  account_id: string
+  wallet_id: string | null
+  kind: 'top_up' | 'payout' | 'reserve' | 'fee'
+  amount: string
+  asset: string
+  reference: string | null
+  actor: string | null
+  memo: string | null
+  created_at: Date
+}
+
+export interface AgentKeyRow {
+  id: string
+  account_id: string
+  fystack_key_id: string
+  label: string
+  wallet_id: string | null
+  per_transaction_usd: string
+  daily_usd: string
+  assets: string[]
+  policy_id: string | null
+  policy_name: string
+  state: 'requested' | 'pending_approval' | 'active' | 'failed'
+  last_error: string | null
+  created_at: Date
+  updated_at: Date
+}
+
+export type PayoutRequestState = 'pending' | 'approved' | 'denied' | 'expired' | 'executed' | 'failed'
+
+export interface PayoutRequestRow {
+  id: string
+  account_id: string
+  wallet_id: string
+  requested_by: string
+  asset_id: string
+  asset_symbol: string
+  amount: string
+  amount_usd: string
+  recipient_address: string
+  memo: string | null
+  network: string
+  idempotency_key: string
+  state: PayoutRequestState
+  required_approvals: number
+  decided_by: string | null
+  decided_at: Date | null
+  reason: string | null
+  withdrawal_id: string | null
+  expires_at: Date
+  created_at: Date
+  updated_at: Date
 }

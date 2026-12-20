@@ -14,6 +14,7 @@ import { prepareContext, signAndSubmit, type SubmittedTransaction } from "../ste
 import { currentNetwork } from "../network";
 import { buildTrustlineChange } from "../stellar/payments";
 import { submitTransfer, type TransferResult } from "../stellar/transfer";
+import { submitBatchTransfer, type BatchRecipient, type BatchTransferResult } from "../stellar/batch";
 import { quoteRoute, submitRoute, type RouteQuote, type SwapEngine } from "../stellar/route";
 import { type SwapResult } from "../stellar/swap";
 import type { WalletAdapter } from "../stellar/wallet";
@@ -46,6 +47,29 @@ export function useSendPayment(signer: Signer) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.account(signer.address ?? "none") });
       void queryClient.invalidateQueries({ queryKey: queryKeys.history(signer.address ?? "none") });
       void queryClient.invalidateQueries({ queryKey: queryKeys.account(input.destination) });
+    },
+  });
+}
+
+/** The same transfer, repeated into one transaction. */
+export function useSendBatch(signer: Signer) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: {
+      asset: AssetRef | null;
+      recipients: BatchRecipient[];
+      memo?: string;
+    }): Promise<BatchTransferResult> => {
+      const { wallet, address } = requireSigner(signer);
+      return submitBatchTransfer({ ...input, from: address, wallet });
+    },
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.account(signer.address ?? "none") });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.history(signer.address ?? "none") });
+      for (const recipient of result.paid) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.account(recipient.destination) });
+      }
     },
   });
 }

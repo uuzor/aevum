@@ -1,9 +1,9 @@
 "use client";
 
+import { shortAddress } from "@/aevum/format";
 import { formatAmount } from "@/aevum/money";
 import { networkConfig, useStellarNetwork } from "@/aevum/network";
 import type { HistoryEntry } from "@/aevum/stellar/history";
-import { shortAddress } from "@/lib/pay/format";
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, SwapIcon } from "./icons";
 
 /** The one row shape for on-chain payments: who, what, how much, when. */
