@@ -26,6 +26,11 @@ export interface Signer {
 }
 
 function requireSigner(signer: Signer): { wallet: WalletAdapter; address: string } {
+  // An address with no wallet is a device that cannot sign for it, which is a
+  // different problem from being signed out and deserves its own sentence.
+  if (signer.wallet === null && signer.address !== null) {
+    throw new Error("this browser holds no key for this wallet — verify this device before signing");
+  }
   if (signer.wallet === null || signer.address === null) throw new Error("connect a wallet first");
   return { wallet: signer.wallet, address: signer.address };
 }

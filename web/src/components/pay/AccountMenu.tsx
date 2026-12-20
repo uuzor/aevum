@@ -10,7 +10,7 @@ import { nativeReserve } from "@/aevum/stellar/account";
 import { useCavosAdapter } from "@/aevum/wallet/useCavosAdapter";
 import { ConnectWalletButton } from "./ConnectWalletButton";
 import { CopyButton } from "./CopyButton";
-import { ChevronDown, SignOutIcon } from "./icons";
+import { AlertIcon, ChevronDown, SignOutIcon } from "./icons";
 
 /**
  * The header's account control: sign-in while signed out, and once signed in a
@@ -19,10 +19,11 @@ import { ChevronDown, SignOutIcon } from "./icons";
  * account — the same number the send screen will let you move.
  */
 export function AccountMenu() {
-  const { address, user, isAuthenticated, logout } = useCavosAdapter();
+  const { address, user, isAuthenticated, logout, needsDeviceApproval, authorizeDevice } = useCavosAdapter();
   const net = networkConfig(useStellarNetwork());
   const account = useAccount(isAuthenticated ? address : null);
   const [open, setOpen] = useState(false);
+  const [approval, setApproval] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
 
@@ -49,6 +50,17 @@ export function AccountMenu() {
   if (!isAuthenticated || address === null) {
     return <ConnectWalletButton small label="Sign in" onPress={() => setOpen(false)} />;
   }
+
+  // The kit says why it cannot approve, and that reason is the only useful thing
+  // to show here — a retry without it is a dead end.
+  const approve = async () => {
+    setApproval(null);
+    try {
+      await authorizeDevice();
+    } catch (cause) {
+      setApproval(cause instanceof Error ? cause.message : "this device could not be approved");
+    }
+  };
 
   const spendableXlm =
     account.data === undefined
@@ -104,6 +116,19 @@ export function AccountMenu() {
             <span className="pay-addr">{address}</span>
             <CopyButton value={address} label="Copy address" />
           </div>
+
+          {needsDeviceApproval && (
+            <div className="pay-menu-warn" role="alert">
+              <AlertIcon size={14} />
+              <div>
+                <b>This browser can't sign for this wallet.</b>
+                <button type="button" className="pay-menu-fix" onClick={() => void approve()}>
+                  Verify this device
+                </button>
+                {approval !== null && <span className="pay-menu-why">{approval}</span>}
+              </div>
+            </div>
+          )}
 
           <button
             type="button"

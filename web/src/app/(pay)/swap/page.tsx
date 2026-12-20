@@ -38,7 +38,7 @@ const rateText = (value: number) =>
 
 export default function SwapPage() {
   const net = networkConfig(useStellarNetwork());
-  const { adapter, address, isAuthenticated, openModal } = useCavosAdapter();
+  const { adapter, address, isAuthenticated, openModal, needsDeviceApproval, authorizeDevice } = useCavosAdapter();
   const account = useAccount(isAuthenticated ? address : null);
   const fees = useFeeStats();
   const execute = useExecuteSwap({ wallet: adapter, address });
@@ -155,6 +155,15 @@ export default function SwapPage() {
     }
   };
 
+  const approveDevice = async () => {
+    setError(null);
+    try {
+      await authorizeDevice();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "this device could not be approved");
+    }
+  };
+
   const addTrustline = async () => {
     if (receive === null) return;
     setError(null);
@@ -251,6 +260,10 @@ export default function SwapPage() {
   if (!isAuthenticated) {
     ctaLabel = "Sign in to swap";
     ctaAction = () => openModal();
+  } else if (needsDeviceApproval) {
+    ctaLabel = "Verify this device to swap";
+    ctaClass = "pay-btn ghost";
+    ctaAction = () => void approveDevice();
   } else if (sameSide) {
     ctaLabel = "Pick two different assets";
     ctaDisabled = true;

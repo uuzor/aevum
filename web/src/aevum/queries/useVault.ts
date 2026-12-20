@@ -69,6 +69,9 @@ function requireSigner(signer: VaultSigner, net: ReturnType<typeof networkConfig
   address: string;
   config: VaultConfig;
 } {
+  if (signer.wallet === null && signer.address !== null) {
+    throw new Error("this browser holds no key for this wallet — verify this device before signing");
+  }
   if (signer.wallet === null || signer.address === null) throw new Error("connect a wallet first");
   if (net.vault === null) throw new Error(`no vault is deployed on ${net.label}`);
   return {

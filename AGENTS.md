@@ -656,3 +656,30 @@ Two more things that cost an afternoon:
 
 `GET /health` returns the serving commit (`commit`, or `local` on a box). Check it before believing a
 deploy landed.
+
+## Cavos wallets are per device and per origin
+
+The Stellar control key is a random ed25519 seed wrapped in an envelope and unlocked by a device
+factor that lives in **origin-scoped browser storage**. A wallet created on `http://localhost:3000`
+is therefore not signable on `https://aevum-pay-kappa.vercel.app` — same person, same email, same
+address from the registry, but this origin never received the device factor. The kit reports that as
+`walletStatus.needsDeviceApproval`, and every signing call fails with
+`kit/stellar: this device is not an authorized signer of the wallet`.
+
+The app treats that state as "signed in, read-only":
+
+- `useCavosAdapter` returns `adapter: null` (a wallet that cannot sign is not a connected wallet) and
+  exposes `needsDeviceApproval`, `hasPasskey` and `authorizeDevice`.
+- `ConnectPrompt`, the account menu and the swap CTA say so and offer `authorizeDevice()` instead of
+  firing a signature that must fail. `requireSigner` says which problem it is.
+- The only way back is approving the device with the wallet's passkey, which needs device approval
+  enabled for the app in the Cavos dashboard. Without a passkey on the wallet there is no path from a
+  new origin, so the wallet is only usable where it was created.
+
+Two consequences worth remembering:
+
+- **`web/.env.local` is not production.** Next inlines `NEXT_PUBLIC_*` at build time from the build's
+  own environment. The Vercel `aevum-web` project keeps a separate list, and a value present only in
+  `.env.local` silently falls back to the default in production — that is how Earn shipped showing
+  "no vault deployed" while working locally. After adding one, redeploy: the old bundle has the old
+  value baked in.

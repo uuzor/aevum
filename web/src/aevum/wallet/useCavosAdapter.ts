@@ -39,23 +39,39 @@ export interface CavosUser {
 }
 
 export interface CavosAdapterState {
+  /**
+   * `null` when there is no wallet, and also when the signed-in wallet belongs
+   * to another device: a key this browser does not hold cannot sign, so nothing
+   * downstream may treat it as connected and fire a signature that must fail.
+   */
   adapter: WalletAdapter | null;
   address: string | null;
   user: CavosUser | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  /** Signed in, but this browser holds no key for the wallet (`needs-device-approval`). */
+  needsDeviceApproval: boolean;
+  /** The wallet carries a passkey, which is the only way this device can be approved. */
+  hasPasskey: boolean;
+  /** Runs the kit's approval flow: a passkey prompt, or a refusal that says why. */
+  authorizeDevice: () => Promise<void>;
   login: (provider?: CavosOAuthProvider) => void;
   openModal: () => void;
   logout: () => void;
 }
 
 export function useCavosAdapter(): CavosAdapterState {
-  const { wallet, user, isAuthenticated, isLoading, login, openModal, logout } = useCavos();
+  const { wallet, user, isAuthenticated, isLoading, login, openModal, logout, walletStatus, authorizeDevice } =
+    useCavos();
 
   const stellar = wallet !== null && wallet !== undefined && wallet.chain === "stellar" ? wallet : null;
+  const needsDeviceApproval = walletStatus.needsDeviceApproval;
 
+  // `needsDeviceApproval` is in the deps on purpose: the wallet object keeps its
+  // identity while its status changes, so approving this device has to hand back
+  // a new adapter for the session hook to notice it can sign now.
   const adapter = useMemo<WalletAdapter | null>(() => {
-    if (stellar === null) return null;
+    if (stellar === null || needsDeviceApproval) return null;
 
     return {
       id: "cavos",
@@ -73,7 +89,7 @@ export function useCavosAdapter(): CavosAdapterState {
       },
       signTransaction: (xdr: string) => stellar.signXdr(xdr),
     };
-  }, [stellar, logout]);
+  }, [stellar, logout, needsDeviceApproval]);
 
   return {
     adapter,
@@ -81,6 +97,9 @@ export function useCavosAdapter(): CavosAdapterState {
     user: user ?? null,
     isAuthenticated,
     isLoading,
+    needsDeviceApproval,
+    hasPasskey: walletStatus.hasPasskey,
+    authorizeDevice,
     login: (provider: CavosOAuthProvider = "google") => login(provider),
     openModal: () => openModal(),
     logout: () => logout(),

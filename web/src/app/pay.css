@@ -638,6 +638,51 @@
   margin-top: 8px;
 }
 
+/* A wallet this browser cannot sign for. The menu is the only place the state is
+   visible on every page, so it carries the action and not just the fact. */
+.pay-menu-warn {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--pay-r-input);
+  border: 1px solid color-mix(in srgb, var(--pay-warn) 30%, var(--pay-line));
+  background: color-mix(in srgb, var(--pay-warn) 8%, var(--pay-surface));
+  color: var(--pay-sub);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.pay-menu-warn svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--pay-warn);
+}
+
+.pay-menu-warn b {
+  display: block;
+  color: var(--pay-ink);
+  font-weight: 600;
+}
+
+.pay .pay-menu-fix {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pay-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pay-menu-why {
+  display: block;
+  margin-top: 6px;
+  color: var(--pay-down);
+}
+
 .pay-menu-signout {
   display: inline-flex;
   align-items: center;
