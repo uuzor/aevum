@@ -462,21 +462,51 @@ An `ALLOW` rule lets a payout skip approval entirely. `buildCeilingRules` emits 
 `FYSTACK_API_KEY_ID` is set, pinned to that key. With no key configured it emits DENY rules only,
 and every payout inside the caps needs a human — which is the correct failure mode.
 
-### The sandbox plan cannot mint wallets
+### Wallet creation works; two of the three types are gated
 
-These are vendor plan gates, not bugs in our code:
+`standard` wallets mint freely and in about ten seconds — proven end to end through
+`provision()`, which returns a `ready` wallet with a real address and a paid reserve. The
+gates are on the other two:
 
 | attempt | result |
 | --- | --- |
-| `wallet_type: mpc` beyond 2 | `403 2414 Your current plan allows up to 2 MPC wallets` |
-| `wallet_type: standard` | accepted, returns a `wallet_id`, then `creation-status` is `404 2417 Key not found` forever and `total_wallet_count` never moves |
-| `wallet_type: hd_mpc` | `400 2421 hd master wallet requires exactly one server cosigner` |
+| `mpc` | `403 2414 Your current plan allows up to 2 MPC wallets` — both slots are used by the two existing wallets |
+| `hd_mpc` | `400 2421 hd master wallet requires exactly one server cosigner` |
+| `standard` | works |
 
-Consequences: child-wallet provisioning cannot be proven end to end here, `2421` maps to
-`COSIGNER_REQUIRED` and `2414` to `WALLET_LIMIT_REACHED` so the caller gets the remedy, and
-`failStalePendingWallets` retires a wallet the vendor accepted but never created. Without that
-sweep a `standard` wallet hangs in `pending` forever and the caller polls a row that will never
-resolve.
+`GET /wallets/hd-master` returns `{"exists": false}` on this workspace, which is why anything
+HD-derived needs dashboard setup first. `2421` maps to `COSIGNER_REQUIRED` and `2414` to
+`WALLET_LIMIT_REACHED`, so a caller gets the remedy rather than a bare 400.
+
+### `creation-status` is not an existence check
+
+`GET /wallets/creation-status/:id` answers **`2417 Key not found` for wallets that work
+perfectly** — including the treasury wallet this project has been paying out of for weeks. Its
+`success` state may never arrive. Gating readiness on it once left every new wallet stuck in
+`pending` forever; that was a real bug, fixed by asking a different question:
+
+```ts
+// a wallet that returns a deposit address is a wallet that exists
+const deposit = await fystack.getDepositAddress(walletId, { addressType: 'stellar' })
+```
+
+Use `getDepositAddress` or `getBalances` to decide whether a wallet exists, and keep
+`creation-status` for nothing at all. `failStalePendingWallets` is the backstop for a wallet that
+never becomes readable, not a substitute for the check.
+
+### Wallet names are unique per workspace
+
+`POST /wallets` fails with "Wallet with this name already exists" on a repeat. `walletName` appends
+a suffix derived from the idempotency key, so two children labelled "kid" do not collide and a
+retry after a failed create does not either.
+
+### Attaching a policy can be refused for reasons that mean "not yet"
+
+`PUT /workspaces/:ws/policies/:id/wallets` refuses with `2410 this policy already has a pending
+change awaiting approval` while any earlier change is unsigned, and with "one or more wallets do
+not exist or do not belong to this workspace" for a wallet minted moments ago that the vendor has
+not indexed yet. Both are retryable, so `CeilingService.request` records `pending_approval` with
+the reason and lets `reconcile` try again — only a rule or create failure is terminal.
 
 ### Two layers of limit, and the ceiling sits above the limit
 

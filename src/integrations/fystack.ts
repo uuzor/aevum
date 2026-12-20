@@ -293,6 +293,11 @@ export function createFystackClient(options: FystackClientOptions) {
       return { walletId, status: data.status }
     },
 
+    /**
+     * Not an existence check: the live sandbox answers `2417 Key not found` for
+     * wallets that are fully working, so `success` may never arrive. Use
+     * `getDepositAddress` to find out whether a wallet exists.
+     */
     async getWalletCreationStatus(walletId: string): Promise<{ status: string }> {
       const data = await call<{ status?: string }>('GET', `/wallets/creation-status/${walletId}`)
       return { status: data.status ?? 'unknown' }

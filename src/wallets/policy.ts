@@ -257,9 +257,19 @@ export function createCeilingService(deps: CeilingServiceDeps): CeilingService {
         if (policy.walletIds.includes(walletId)) {
           state = 'active'
         } else {
-          const attached = await fystack.attachPolicyToWallets(policy.id, [...policy.walletIds, walletId])
-          state = attached.pendingApproval ? 'pending_approval' : 'active'
-          note = attached.pendingApproval ? 'attachment queued for approval' : null
+          try {
+            const attached = await fystack.attachPolicyToWallets(policy.id, [...policy.walletIds, walletId])
+            state = attached.pendingApproval ? 'pending_approval' : 'active'
+            note = attached.pendingApproval ? 'attachment queued for approval' : null
+          } catch (error) {
+            // A wallet minted moments ago can be refused here with "one or more
+            // wallets do not exist or do not belong to this workspace" before the
+            // vendor indexes it, and a policy already awaiting one change refuses
+            // a second. Both are "not yet", not "never": leave the ceiling
+            // pending so the reconciler retries instead of declaring it failed.
+            state = 'pending_approval'
+            note = `attachment pending: ${error instanceof Error ? error.message : 'vendor refused'}`
+          }
         }
       } else {
         note = 'policy awaits approval; the wallet attaches once it is active'

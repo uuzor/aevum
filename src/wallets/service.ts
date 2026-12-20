@@ -149,13 +149,12 @@ export function createWalletService(deps: WalletServiceDeps): WalletService {
     })
 
     try {
-      const creation = await fystack.getWalletCreationStatus(fystackWalletId)
-      if (creation.status === 'failed') {
-        return await updateWalletFromProvider(db, { id, status: 'failed' })
-      }
-      if (creation.status !== 'success') return recorded
-
+      // Existence is the only trustworthy signal. `GET /wallets/creation-status/:id`
+      // answers `2417 Key not found` for wallets that are working fine — including
+      // the treasury wallet this project has been paying out of for weeks — so it
+      // can never gate readiness. A wallet that returns a deposit address exists.
       const deposit = await fystack.getDepositAddress(fystackWalletId, { addressType: 'stellar' })
+      if (deposit.address === undefined || deposit.address === '') return recorded
       const ready = await updateWalletFromProvider(db, { id, status: 'ready', address: deposit.address })
       if (ready === null) return null
 
@@ -246,7 +245,10 @@ export function createWalletService(deps: WalletServiceDeps): WalletService {
       let created: { walletId: string }
       try {
         created = await fystack.createWallet({
-          name: input.label ?? `aether-${owner.slice(0, 8)}`,
+          // Wallet names are unique per workspace, so the idempotency key is part
+          // of the name: two children labelled "kid" must not collide, and a
+          // retry after a failed create must not either.
+          name: walletName(input.label, idempotencyKey, owner),
           walletType,
           walletPurpose: 'payment',
         })
@@ -412,6 +414,13 @@ function parseAmountOrThrow(raw: string): string {
   } catch (error) {
     throw new WalletError('INVALID_AMOUNT', error instanceof Error ? error.message : 'invalid amount')
   }
+}
+
+/** Unique per workspace, and stable for a given key, which is what a retry needs. */
+function walletName(label: string | undefined, idempotencyKey: string, owner: string): string {
+  const base = (label ?? `aether-${owner.slice(0, 8)}`).replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 40)
+  const suffix = idempotencyKey.replace(/[^A-Za-z0-9]/g, '').slice(-10)
+  return `${base}-${suffix}`.slice(0, 64)
 }
 
 function toWalletError(error: unknown): WalletError {

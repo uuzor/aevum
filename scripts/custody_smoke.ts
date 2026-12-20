@@ -29,6 +29,7 @@ import {
   type CeilingSpec,
 } from '../src/wallets/policy.ts'
 import { createReserveFunder, DEFAULT_RESERVE_XLM } from '../src/wallets/funder.ts'
+import { createWalletService } from '../src/wallets/service.ts'
 
 const HORIZON = 'https://horizon-testnet.stellar.org'
 const attach = process.argv.includes('--attach')
@@ -54,6 +55,62 @@ function fail(name: string, error: unknown): void {
 const spec: CeilingSpec = {
   ...DEFAULT_CEILING,
   autoApproveKeyId: process.env.FYSTACK_API_KEY_ID?.trim() || null,
+}
+
+// ---- 0. a real child wallet, end to end: created, settled, funded, capped
+//
+// `standard` wallets are HD-derived and instant, and this sandbox mints them
+// freely; `mpc` is capped at 2 and both slots are used, and `hd_mpc` needs an HD
+// master this workspace does not have (`GET /wallets/hd-master` says exists:false).
+try {
+  const walletService = createWalletService({ db, fystack, funder, ceilings })
+  const owner = Keypair.random().publicKey()
+  await db.query(`INSERT INTO profiles (address, kind) VALUES ($1, 'human') ON CONFLICT (address) DO NOTHING`, [owner])
+
+  const started = Date.now()
+  const provisioned = await walletService.provision(
+    owner,
+    { label: 'custody-smoke-child', walletType: 'standard', ceiling: spec },
+    `custody-smoke-${started}`,
+    'testnet',
+  )
+
+  pass('provisioned a real standard wallet', {
+    walletId: provisioned.wallet.id,
+    status: provisioned.wallet.status,
+    address: provisioned.wallet.address,
+    ms: Date.now() - started,
+  })
+  if (provisioned.wallet.status !== 'ready') {
+    throw new Error(`wallet settled as ${provisioned.wallet.status}, not ready`)
+  }
+  if (provisioned.wallet.address === null) throw new Error('a ready wallet has no address')
+
+  pass('its reserve was paid on testnet', {
+    funded: provisioned.wallet.reserve.funded,
+    amountXlm: provisioned.wallet.reserve.amountXlm,
+    txHash: provisioned.wallet.reserve.txHash,
+  })
+  if (!provisioned.wallet.reserve.funded) throw new Error('the reserve was not funded')
+
+  pass('and it carries a ceiling', {
+    state: provisioned.wallet.ceiling?.state,
+    policyId: provisioned.wallet.ceiling?.policyId,
+  })
+  if (provisioned.wallet.ceiling === null || provisioned.wallet.ceiling === undefined) {
+    throw new Error('the wallet has no ceiling')
+  }
+
+  const replay = await walletService.provision(
+    owner,
+    { label: 'custody-smoke-child', walletType: 'standard', ceiling: spec },
+    `custody-smoke-${started}`,
+    'testnet',
+  )
+  if (!replay.replayed) throw new Error('the same idempotency key created a second wallet')
+  pass('replaying the key returns the same wallet, no second mint', { walletId: replay.wallet.id })
+} catch (error) {
+  fail('provision a child wallet end to end', error)
 }
 
 // ---- 1. the rules we build are the rules the vendor accepts
