@@ -34,7 +34,12 @@ export function Providers({ children }: { children: ReactNode }) {
           must be enabled per environment in the Cavos dashboard first, and this
           app has them off — requesting them fails sign-in with
           `403 social_recovery_disabled` before a wallet exists. Turn them on in
-          the dashboard before adding the flags back. */}
+          the dashboard before adding the flags back.
+
+          `secureStep` is on because it is the only thing that makes a wallet
+          usable away from the browser that created it: the kit's default is to
+          never ask, and a wallet with no passkey and no enclave recovery cannot
+          be restored anywhere else. */}
       <CavosProvider
         // Remounts on switch: the wallet holds the network it signs for.
         key={network}
@@ -44,7 +49,7 @@ export function Providers({ children }: { children: ReactNode }) {
           network,
           appSalt: env.cavos.appSalt,
         }}
-        modal={{ appName: "Aevum Pay", theme: "dark" }}
+        modal={{ appName: "Aevum Pay", theme: "dark", secureStep: "optional" }}
       >
         {/* The kit's generic adapter context, unused by the app today: Cavos is
             reached through `useCavosAdapter`. Mounted so the export stays usable. */}

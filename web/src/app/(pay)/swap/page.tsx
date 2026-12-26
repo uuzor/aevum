@@ -38,7 +38,16 @@ const rateText = (value: number) =>
 
 export default function SwapPage() {
   const net = networkConfig(useStellarNetwork());
-  const { adapter, address, isAuthenticated, openModal, needsDeviceApproval, authorizeDevice } = useCavosAdapter();
+  const {
+    adapter,
+    address,
+    isAuthenticated,
+    openModal,
+    needsDeviceApproval,
+    hasPasskey,
+    passkeySupported,
+    approveWithPasskey,
+  } = useCavosAdapter();
   const account = useAccount(isAuthenticated ? address : null);
   const fees = useFeeStats();
   const execute = useExecuteSwap({ wallet: adapter, address });
@@ -156,10 +165,14 @@ export default function SwapPage() {
     }
   };
 
+  // A device is approved by a passkey the wallet already carries; with none
+  // there is nothing here to unlock, so the CTA says so instead of failing.
+  const canApproveDevice = hasPasskey && passkeySupported;
+
   const approveDevice = async () => {
     setError(null);
     try {
-      await authorizeDevice();
+      await approveWithPasskey();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "this device could not be approved");
     }
@@ -261,10 +274,14 @@ export default function SwapPage() {
   if (!isAuthenticated) {
     ctaLabel = "Sign in to swap";
     ctaAction = () => openModal();
-  } else if (needsDeviceApproval) {
-    ctaLabel = "Verify this device to swap";
+  } else if (needsDeviceApproval && canApproveDevice) {
+    ctaLabel = "Approve this device to swap";
     ctaClass = "pay-btn ghost";
     ctaAction = () => void approveDevice();
+  } else if (needsDeviceApproval) {
+    ctaLabel = "This wallet signs on another device";
+    ctaDisabled = true;
+    ctaClass = "pay-btn ghost";
   } else if (sameSide) {
     ctaLabel = "Pick two different assets";
     ctaDisabled = true;
@@ -390,6 +407,17 @@ export default function SwapPage() {
               {impact > 0
                 ? `This fill is ${Math.abs(impact).toFixed(1)}% below the mid price — the book is thin at this size.`
                 : `This fill is ${Math.abs(impact).toFixed(1)}% above the mid price, which means resting offers are stale. Take it or leave it; there is no better route right now.`}
+            </span>
+          </div>
+        ) : null}
+
+        {needsDeviceApproval && !canApproveDevice ? (
+          <div className="swap-warn" role="status">
+            <AlertIcon size={16} />
+            <span>
+              This wallet has no passkey, so only the browser that created it can sign. Open it there, add a
+              passkey from the account menu, then approve this device — nothing can be swapped from here
+              until then.
             </span>
           </div>
         ) : null}

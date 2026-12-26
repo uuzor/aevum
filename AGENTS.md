@@ -701,12 +701,24 @@ address from the registry, but this origin never received the device factor. The
 The app treats that state as "signed in, read-only":
 
 - `useCavosAdapter` returns `adapter: null` (a wallet that cannot sign is not a connected wallet) and
-  exposes `needsDeviceApproval`, `hasPasskey` and `authorizeDevice`.
-- `ConnectPrompt`, the account menu and the swap CTA say so and offer `authorizeDevice()` instead of
-  firing a signature that must fail. `requireSigner` says which problem it is.
-- The only way back is approving the device with the wallet's passkey, which needs device approval
-  enabled for the app in the Cavos dashboard. Without a passkey on the wallet there is no path from a
-  new origin, so the wallet is only usable where it was created.
+  exposes `needsDeviceApproval`, `hasPasskey`, `passkeySupported`, `addPasskey`, `approveWithPasskey`.
+- `ConnectPrompt`, the account menu and the swap CTA say so, and only offer an action that can work:
+  `approveWithPasskey()` when the wallet carries a passkey, and nothing where it does not. `requireSigner`
+  says which problem it is.
+- **`addPasskey()` is the only thing that makes a wallet portable.** `enrollPasskeyDefault` creates a
+  passkey for the current origin, wraps the wallet key under its PRF and stores the wrap
+  (`/api/passkey-wraps`); from then on any device on that origin can unwrap it with
+  `approveDeviceWithPasskey`. The account menu offers it whenever this device can sign and
+  `hasPasskey` is false.
+- **A new wallet has no passkey by default** — the kit's `secureStep` defaults to `off`, and signup
+  never prompts. `providers.tsx` sets `secureStep: "optional"` so the modal offers it once, or the
+  passkey never exists and the wallet is single-browser forever. This is what produced a
+  `GCE4FP…3VUK` that signed nowhere but the browser that made it.
+- Passkey wraps are per origin (the RP ID), so `http://localhost:3000` and a preview host cannot share
+  one; only the enclave route (`socialRecovery: true` + `deviceApproval: "enclave"`, enabled per
+  environment in the Cavos dashboard first) restores a key across origins with no prior setup.
+- A wallet with neither a passkey nor enclave recovery is unrecoverable once its browser is gone.
+  Say that plainly; nothing in the app can undo it.
 
 Two consequences worth remembering:
 

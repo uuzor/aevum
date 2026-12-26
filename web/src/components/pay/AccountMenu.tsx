@@ -18,11 +18,22 @@ import { AlertIcon, ChevronDown, SignOutIcon } from "./icons";
  * account — the same number the send screen will let you move.
  */
 export function AccountMenu() {
-  const { address, user, isAuthenticated, logout, needsDeviceApproval, authorizeDevice } = useCavosAdapter();
+  const {
+    address,
+    user,
+    isAuthenticated,
+    logout,
+    needsDeviceApproval,
+    hasPasskey,
+    passkeySupported,
+    approveWithPasskey,
+    addPasskey,
+  } = useCavosAdapter();
   const net = networkConfig(useStellarNetwork());
   const account = useAccount(isAuthenticated ? address : null);
   const [open, setOpen] = useState(false);
   const [approval, setApproval] = useState<string | null>(null);
+  const [passkey, setPasskey] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
 
@@ -52,13 +63,27 @@ export function AccountMenu() {
   if (!isAuthenticated || address === null) return null;
 
   // The kit says why it cannot approve, and that reason is the only useful thing
-  // to show here — a retry without it is a dead end.
+  // to show here — a retry without it is a dead end. Approving means unwrapping
+  // the key with a passkey the wallet already carries, which is why both halves
+  // are checked before the action is offered at all.
+  const canApprove = hasPasskey && passkeySupported;
+
   const approve = async () => {
     setApproval(null);
     try {
-      await authorizeDevice();
+      await approveWithPasskey();
     } catch (cause) {
       setApproval(cause instanceof Error ? cause.message : "this device could not be approved");
+    }
+  };
+
+  const keepPasskey = async () => {
+    setPasskey(null);
+    try {
+      await addPasskey();
+      setPasskey("Passkey added. This wallet can now be opened on another device.");
+    } catch (cause) {
+      setPasskey(cause instanceof Error ? cause.message : "the passkey could not be added");
     }
   };
 
@@ -122,11 +147,32 @@ export function AccountMenu() {
               <AlertIcon size={14} />
               <div>
                 <b>This browser can't sign for this wallet.</b>
-                <button type="button" className="pay-menu-fix" onClick={() => void approve()}>
-                  Verify this device
-                </button>
+                {canApprove ? (
+                  <button type="button" className="pay-menu-fix" onClick={() => void approve()}>
+                    Approve this device with your passkey
+                  </button>
+                ) : (
+                  <span className="pay-menu-why">
+                    This wallet has no passkey, so it only signs in the browser that created it. Open it
+                    there and add a passkey.
+                  </span>
+                )}
                 {approval !== null && <span className="pay-menu-why">{approval}</span>}
               </div>
+            </div>
+          )}
+
+          {/* Signs here, but on no other device: nothing is wrong until the
+              browser is gone, so the fix is offered as upkeep rather than a
+              warning. */}
+          {!needsDeviceApproval && !hasPasskey && passkeySupported && (
+            <div className="pay-menu-note">
+              <b>This wallet only opens in this browser.</b>
+              Add a passkey and it can be approved on another device.
+              <button type="button" className="pay-menu-fix" onClick={() => void keepPasskey()}>
+                Add a passkey
+              </button>
+              {passkey !== null && <span className="pay-menu-why">{passkey}</span>}
             </div>
           )}
 

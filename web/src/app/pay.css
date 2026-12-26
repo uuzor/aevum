@@ -683,6 +683,24 @@
   color: var(--pay-down);
 }
 
+/* A wallet that signs here but cannot be opened anywhere else: no passkey, no
+   enclave recovery. Neutral, not a warning — nothing is broken yet. */
+.pay-menu-note {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--pay-r-input);
+  border: 1px solid var(--pay-line);
+  color: var(--pay-sub);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.pay-menu-note b {
+  display: block;
+  color: var(--pay-ink);
+  font-weight: 600;
+}
+
 .pay-menu-signout {
   display: inline-flex;
   align-items: center;
