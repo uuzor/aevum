@@ -9,7 +9,9 @@ import { WalletError } from '../wallets/errors.ts'
 import { defaultHttpConfig } from './config.ts'
 import type { AppDependencies } from './deps.ts'
 import { AppError } from './errors.ts'
+import { isCardError } from '../cards/errors.ts'
 import { registerAccountRoutes } from './routes/accounts.ts'
+import { registerCardRoutes } from './routes/cards.ts'
 import { registerAuthRoutes } from './routes/auth.ts'
 import { registerHealthRoutes } from './routes/health.ts'
 import { registerProfileRoutes } from './routes/profiles.ts'
@@ -31,7 +33,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   void app.register(cors, {
     origin: http.corsOrigins.length === 0 ? false : http.corsOrigins,
     methods: ['GET', 'POST', 'PUT', 'OPTIONS'],
-    allowedHeaders: ['authorization', 'content-type', 'idempotency-key', 'x-aevum-network'],
+    allowedHeaders: ['authorization', 'content-type', 'idempotency-key', 'x-aevum-network', 'x-agent-key'],
     credentials: false,
     maxAge: 600,
     optionsSuccessStatus: 204,
@@ -53,6 +55,10 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     }
 
     if (error instanceof WalletError) {
+      return reply.status(error.status).send({ error: { code: error.code, message: error.message } })
+    }
+
+    if (isCardError(error)) {
       return reply.status(error.status).send({ error: { code: error.code, message: error.message } })
     }
 
@@ -113,6 +119,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   registerRampRoutes(app, deps)
   registerWalletRoutes(app, deps)
   registerAccountRoutes(app, deps)
+  registerCardRoutes(app, deps)
 
   return app
 }

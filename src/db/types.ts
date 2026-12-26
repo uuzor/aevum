@@ -276,3 +276,65 @@ export interface PayoutRequestRow {
   created_at: Date
   updated_at: Date
 }
+
+export type AgentCardState = 'pending' | 'active' | 'frozen' | 'revoked'
+
+/**
+ * A card is a smart account; the agents are context rules on it.
+ *
+ * `smart_account` is null only between the moment the row is created and the
+ * moment the browser finishes deploying the contract, which is the one window
+ * where a card exists but cannot hold anything.
+ */
+export interface AgentCardRow {
+  id: string
+  account_id: string
+  owner_address: string
+  label: string
+  smart_account: string | null
+  credential_id: string | null
+  account_wasm_hash: string | null
+  asset_code: string
+  asset_issuer: string | null
+  asset_contract: string
+  state: AgentCardState
+  last_error: string | null
+  created_at: Date
+  updated_at: Date
+}
+
+export type CardAgentState = 'pending' | 'active' | 'revoked'
+
+export interface CardAgentRow {
+  id: string
+  card_id: string
+  label: string
+  address: string
+  public_key: string
+  key_hash: string
+  sealed_secret: string | null
+  rule_id: number | null
+  limit_amount: string
+  period_ledgers: number
+  policy_address: string
+  state: CardAgentState
+  created_at: Date
+  updated_at: Date
+}
+
+export type CardChargeState = 'pending' | 'settled' | 'failed' | 'refused'
+
+export interface CardChargeRow {
+  id: string
+  card_id: string
+  agent_id: string
+  idempotency_key: string
+  amount: string
+  destination: string
+  memo: string | null
+  tx_hash: string | null
+  state: CardChargeState
+  refusal_code: string | null
+  note: string | null
+  created_at: Date
+}

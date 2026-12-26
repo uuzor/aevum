@@ -820,6 +820,13 @@
   white-space: nowrap;
 }
 
+/* The placeholder keeps the digit size, because the tick beside it is
+   bottom-aligned to that line box; only its weight and color drop. */
+.pay-amt .pay-amt-none {
+  color: var(--pay-sub);
+  font-weight: 400;
+}
+
 .pay-amt .digits {
   display: inline-flex;
   overflow: hidden;
@@ -3080,15 +3087,72 @@
   }
 }
 
-/* Six destinations now, so the pill shares its width instead of overflowing. */
+/* Three destinations and a More tab, so the pill shares its width and each
+   target is wide enough to hit. */
 .pay-tabs {
-  max-width: calc(100vw - 20px);
+  max-width: min(calc(100vw - 20px), 420px);
 }
 
-.pay-tabs a {
+.pay-tabs a,
+.pay .pay-tabs button.pay-tab-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
   min-width: 0;
   flex: 1;
+  padding: 8px 10px 7px;
+  border-radius: 999px;
+  color: var(--pay-sub);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   white-space: nowrap;
+  transition: color var(--t-press), background var(--t-press);
+}
+
+.pay-tabs a[aria-current="page"],
+.pay .pay-tabs button.pay-tab-more[data-active="true"] {
+  color: var(--pay-ink);
+  background: var(--pay-surface-3);
+}
+
+/* The overflow list: a full-width row per destination, with the current one
+   marked rather than merely styled. */
+.pay-more-list {
+  display: grid;
+  gap: 4px;
+  margin: 16px -8px 0;
+}
+
+.pay-more-list a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 10px;
+  border-radius: 14px;
+  color: var(--pay-ink);
+  font-size: 15.5px;
+  font-weight: 550;
+  transition: background var(--t-press);
+}
+
+.pay-more-list a:hover {
+  background: var(--pay-surface-2);
+}
+
+.pay-more-list a[aria-current="page"] {
+  background: var(--pay-surface-3);
+}
+
+.pay-more-list a[aria-current="page"]::after {
+  content: "current";
+  margin-left: auto;
+  color: var(--pay-sub);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 /* A phone header carries the mark and four controls. The wordmark and the
@@ -3134,4 +3198,340 @@
   .pay .pay-note-card .pay-connect-btn {
     width: 100%;
   }
+}
+
+/* ---------- agent cards ---------- */
+.cards-stack {
+  display: grid;
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.cards-switch {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  margin-top: 14px;
+}
+
+.cards-item {
+  display: grid;
+  gap: 14px;
+}
+
+.cards-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  width: 100%;
+}
+
+.cards-head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.cards-name {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.cards-balance {
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--pay-ink);
+}
+
+.cards-pill {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 4px 9px;
+  border-radius: var(--pay-r-pill);
+  border: 1px solid var(--pay-line);
+  background: var(--pay-surface-2);
+  color: var(--pay-sub);
+  white-space: nowrap;
+}
+
+.cards-pill.ok {
+  color: var(--pay-up);
+  border-color: color-mix(in srgb, var(--pay-up) 35%, var(--pay-line));
+}
+
+.cards-pill.warn {
+  color: var(--pay-warn);
+  border-color: color-mix(in srgb, var(--pay-warn) 35%, var(--pay-line));
+}
+
+.cards-pill.bad {
+  color: var(--pay-down);
+  border-color: color-mix(in srgb, var(--pay-down) 35%, var(--pay-line));
+}
+
+.cards-pill.mute {
+  color: var(--pay-faint);
+}
+
+.cards-address {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cards-mono {
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-size: 12px;
+  color: var(--pay-sub);
+}
+
+.cards-key {
+  word-break: break-all;
+  font-size: 11px;
+  color: var(--pay-ink);
+}
+
+.cards-inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.cards-inline .pay-input {
+  flex: 1;
+}
+
+.pay button.cards-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: var(--pay-r-pill);
+  background: var(--pay-accent);
+  color: var(--pay-accent-ink);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 11px 18px;
+  cursor: pointer;
+  transition: transform var(--t-press) var(--ease-out), opacity var(--t-press) linear;
+}
+
+.pay button.cards-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.pay button.cards-primary:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.pay button.cards-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--pay-line);
+  border-radius: var(--pay-r-pill);
+  background: transparent;
+  color: var(--pay-ink);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 10px 16px;
+  cursor: pointer;
+}
+
+.pay button.cards-ghost.danger {
+  color: var(--pay-down);
+  border-color: color-mix(in srgb, var(--pay-down) 30%, var(--pay-line));
+}
+
+.pay button.cards-ghost:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.cards-controls,
+.cards-pending,
+.cards-new-agent {
+  display: grid;
+  gap: 12px;
+  justify-items: stretch;
+}
+
+.cards-controls .cards-ghost,
+.cards-pending .cards-primary,
+.cards-new-agent .cards-primary {
+  justify-self: start;
+  width: fit-content;
+}
+
+.cards-charge-meta {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+
+.cards-when {
+  font-size: 11px;
+  color: var(--pay-faint);
+  white-space: nowrap;
+}
+
+.cards-fund .pay-eyebrow {
+  margin-bottom: 6px;
+  display: block;
+}
+
+.cards-note {
+  font-size: 12px;
+  color: var(--pay-faint);
+  max-width: 56ch;
+}
+
+.cards-agents {
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid var(--pay-line);
+  padding-top: 14px;
+}
+
+.cards-sub-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cards-agent {
+  display: grid;
+  gap: 8px;
+  background: var(--pay-surface-2);
+  border: 1px solid var(--pay-line);
+  border-radius: var(--pay-r-card-sm);
+  padding: 16px;
+}
+
+.cards-agent-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.cards-agent-right {
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+}
+
+.cards-limit {
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cards-meter {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--pay-surface-3, var(--pay-line));
+  overflow: hidden;
+}
+
+.cards-meter span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--pay-accent);
+  transition: width var(--t-view) var(--ease-out);
+}
+
+.cards-meter-note {
+  font-size: 12px;
+}
+
+.cards-agent-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cards-secret {
+  display: grid;
+  gap: 8px;
+  border: 1px dashed var(--pay-line);
+  border-radius: var(--pay-r-input);
+  padding: 12px;
+}
+
+.cards-activity {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid var(--pay-line);
+  padding-top: 14px;
+}
+
+.cards-feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.cards-charge {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.cards-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pay-faint);
+}
+
+.cards-dot.settled {
+  background: var(--pay-up);
+}
+
+.cards-dot.refused {
+  background: var(--pay-warn);
+}
+
+.cards-dot.failed {
+  background: var(--pay-down);
+}
+
+.cards-charge-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cards-charge-amount {
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-size: 13px;
+}
+
+.cards-new {
+  display: grid;
+  gap: 10px;
+  align-content: start;
 }

@@ -21,6 +21,11 @@ export const queryKeys = {
   payoutRequests: (id: string, state?: string) =>
     ['accounts', id, 'requests', state ?? 'all'] as const,
 
+  // Agent cards.
+  cardNetwork: ['cards', 'network'] as const,
+  cards: (accountId: string) => ['cards', accountId] as const,
+  card: (accountId: string, cardId: string) => ['cards', accountId, cardId] as const,
+
   // Horizon (chain). The network is part of every key: one address exists on
   // both chains, so without it a testnet balance would answer a mainnet query.
   account: (address: string) => ['chain', currentNetwork(), 'account', address] as const,

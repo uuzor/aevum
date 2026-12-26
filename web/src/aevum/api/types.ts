@@ -287,3 +287,80 @@ export type PayoutRequestOutcome =
   | { outcome: 'executed'; payout: { withdrawal: WithdrawalView; replayed: boolean }; request: null }
   /** Over a limit: it waits for the owner. */
   | { outcome: 'pending'; payout: null; request: PayoutRequestView }
+
+/* ---------- agent cards ---------- */
+
+export type CardState = 'pending' | 'active' | 'frozen' | 'revoked'
+export type CardAgentState = 'pending' | 'active' | 'revoked'
+export type CardChargeState = 'pending' | 'settled' | 'failed' | 'refused'
+
+export interface CardNetwork {
+  networkPassphrase: string
+  rpcUrl: string
+  accountWasmHash: string
+  webauthnVerifier: string
+  ed25519Verifier: string
+  spendingLimitPolicy: string
+}
+
+export interface CardAgentView {
+  id: string
+  label: string
+  address: string
+  ruleId: number | null
+  state: CardAgentState
+  /** Major units, e.g. "3" for 3 XLM. */
+  limit: string
+  periodLedgers: number
+  spent: string
+  /** Read from the contract, so it can disagree with what we recorded. */
+  onChain: { rulePresent: boolean; limit: string | null } | null
+  createdAt: string
+}
+
+export interface CardChargeView {
+  id: string
+  agentId: string
+  amount: string
+  destination: string
+  memo: string | null
+  state: CardChargeState
+  txHash: string | null
+  refusalCode: string | null
+  note: string | null
+  createdAt: string
+}
+
+export interface CardView {
+  id: string
+  label: string
+  state: CardState
+  asset: { code: string; issuer: string | null; contract: string }
+  smartAccount: string | null
+  credentialId: string | null
+  balance: string | null
+  agents: CardAgentView[]
+  createdAt: string
+}
+
+export interface CardDetailView extends CardView {
+  charges: CardChargeView[]
+}
+
+/** What the passkey has to install on chain before the card can spend. */
+export interface CardAgentGrant {
+  ruleName: string
+  contextContract: string
+  ed25519Verifier: string
+  spendingLimitPolicy: string
+  signerKeyData: string
+  limitStroops: string
+  periodLedgers: number
+}
+
+export interface CardAgentIssue {
+  agent: CardAgentView
+  /** Shown once: the agent signs its own charges with this key. */
+  secret: string
+  grant: CardAgentGrant
+}

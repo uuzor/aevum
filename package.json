@@ -16,6 +16,7 @@
     "wallets:smoke": "node --env-file-if-exists=.env scripts/wallets_smoke.ts",
     "custody:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/custody_smoke.ts",
     "accounts:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/accounts_smoke.ts",
+    "cards:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/cards_smoke.ts",
     "family:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/family_smoke.ts",
     "agents:smoke": "node --env-file-if-exists=.env --import ./scripts/ts-resolve.mjs scripts/agents_smoke.ts",
     "profiles:smoke": "node --env-file-if-exists=.env scripts/profiles_smoke.ts",
@@ -48,7 +49,8 @@
     "@types/node": "^26.6.12",
     "fastify": "^5.12.10",
     "jose": "^6.3.1",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "smart-account-kit": "^0.11.1"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",

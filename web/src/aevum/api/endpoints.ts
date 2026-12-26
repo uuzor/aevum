@@ -5,6 +5,11 @@
 import { ApiClient } from './client'
 import type {
   AccountLedgerEntry,
+  CardAgentIssue,
+  CardAgentView,
+  CardDetailView,
+  CardNetwork,
+  CardView,
   AccountLimits,
   AccountMember,
   AccountRole,
@@ -71,7 +76,75 @@ export interface OrderPageInput {
 }
 
 export function createApi(client: ApiClient) {
+  const cardBase = (accountId: string, cardId: string) =>
+    `/accounts/${encodeURIComponent(accountId)}/cards/${encodeURIComponent(cardId)}`
+
   return {
+    /**
+     * Cards. The server owns the limits and the chain owns the enforcement;
+     * these calls only record what the passkey did and ask what the contract
+     * says now.
+     */
+    cards: {
+      network: (): Promise<CardNetwork> =>
+        client.get<{ network: CardNetwork }>('/cards/network').then((r) => r.network),
+
+      list: (accountId: string): Promise<CardView[]> =>
+        client
+          .get<{ cards: CardView[] }>(`/accounts/${encodeURIComponent(accountId)}/cards`)
+          .then((r) => r.cards),
+
+      get: (accountId: string, cardId: string): Promise<CardDetailView> =>
+        client.get<{ card: CardDetailView }>(cardBase(accountId, cardId)).then((r) => r.card),
+
+      create: (accountId: string, input: { label: string; asset: string; issuer?: string }) =>
+        client
+          .post<{ card: CardView; network: CardNetwork }>(
+            `/accounts/${encodeURIComponent(accountId)}/cards`,
+            { body: input },
+          )
+          .then((r) => r.card),
+
+      activate: (
+        accountId: string,
+        cardId: string,
+        input: { smartAccount: string; credentialId: string; wasmHash: string },
+      ): Promise<CardView> =>
+        client.post<{ card: CardView }>(`${cardBase(accountId, cardId)}/activate`, { body: input }).then((r) => r.card),
+
+      fund: (accountId: string, cardId: string, amount: string): Promise<CardView> =>
+        client.post<{ card: CardView }>(`${cardBase(accountId, cardId)}/fund`, { body: { amount } }).then((r) => r.card),
+
+      freeze: (accountId: string, cardId: string): Promise<CardView> =>
+        client.post<{ card: CardView }>(`${cardBase(accountId, cardId)}/freeze`, { body: {} }).then((r) => r.card),
+
+      unfreeze: (accountId: string, cardId: string): Promise<CardView> =>
+        client.post<{ card: CardView }>(`${cardBase(accountId, cardId)}/unfreeze`, { body: {} }).then((r) => r.card),
+
+      issueAgent: (
+        accountId: string,
+        cardId: string,
+        input: { label: string; limit: string; periodLedgers?: number },
+      ): Promise<CardAgentIssue> =>
+        client.post<CardAgentIssue>(`${cardBase(accountId, cardId)}/agents`, { body: input }),
+
+      confirmAgent: (accountId: string, cardId: string, agentId: string, ruleId: number) =>
+        client
+          .post<{ agent: CardAgentView }>(
+            `${cardBase(accountId, cardId)}/agents/${encodeURIComponent(agentId)}/confirm`,
+            { body: { ruleId } },
+          )
+          .then((r) => r.agent),
+
+      revokeAgent: (accountId: string, cardId: string, agentId: string): Promise<CardAgentView> =>
+        client
+          .post<{ agent: CardAgentView }>(
+            `${cardBase(accountId, cardId)}/agents/${encodeURIComponent(agentId)}/revoke`,
+            { body: {} },
+          )
+          .then((r) => r.agent),
+    },
+
     health: (): Promise<HealthResponse> => client.get<HealthResponse>('/health'),
 
     auth: {
