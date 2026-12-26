@@ -6,13 +6,12 @@
 - Stellar: testnet, USDC issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`.
 
 ## One chain: Stellar
-The EVM build (QDay Aevum, tUSD8, the SessionVault, the merchant checkout and its relayer) was
-removed wholesale, not left switched off. What went: `web/src/lib/**` (the `usePay` store, wagmi
-config, viem network switcher, invoices server), `web/src/components/{useToken,Header,Icons}.tsx`,
-the `(pay)/{agents,market,request}` and `(site)/**` routes, `api/{relay,invoices}`, and the
-`wagmi`/`viem`/`@rainbow-me/rainbowkit`/`@qday/sdk` dependencies. `@aevum-kit/aevum` was listed in
-`web/package.json` but never existed in this repo, which is why `npm install` and the dev server
-failed outright; nothing imports it now.
+An earlier EVM prototype was removed wholesale, not left switched off. What went: `web/src/lib/**`
+(the `usePay` store, the wallet-config and network-switcher modules, the invoices server),
+`web/src/components/{useToken,Header,Icons}.tsx`, the `(pay)/{agents,market,request}` and
+`(site)/**` routes, `api/{relay,invoices}`, the `wagmi`/`viem`/`@rainbow-me/rainbowkit`
+dependencies, and the vendored chain kit under `web/packages/aevum`. Nothing imports any of it now,
+and the directory is gone: do not reintroduce an EVM path, a second chain id or a contract ABI.
 Consequences worth knowing:
 - `src/app/providers.tsx` is React Query plus the Cavos provider. There is no wallet-connect modal,
   no chain switcher, and no `NetworkProvider`; the Stellar network lives in `@/aevum/network`.
@@ -34,9 +33,10 @@ pnpm refuses to relink it.
   is the machine form. An XDR amount must never be the grouped string.
 - `process.env.NEXT_PUBLIC_*` must be written literally. `process.env[name]` is not inlined by
   Next and silently falls back to the default in the browser.
-- Home is the sign-in surface: `ConnectPrompt` renders the Cavos card and `useCavosSession`
-  establishes the API session once per address (a module-level promise, not a ref, so StrictMode
-  does not double-sign). `ConnectWalletButton` is Cavos everywhere, including the site header.
+- Every screen carries exactly one sign-in button, inside the copy that explains the Cavos
+  wallet; the header carries none while signed out. Home's is `ConnectPrompt`, which renders the
+  Cavos card, and `useCavosSession` establishes the API session once per address (a module-level
+  promise, not a ref, so StrictMode does not double-sign). `ConnectWalletButton` is Cavos.
 - `BalanceCard` is Stellar-only: the number is the connected account's USDC from Horizon
   (`useCavosAdapter()` + `useAccount()`), and its states are the real ones — signed out, reading,
   Horizon error, unfunded account, no USDC trustline. There is no estimate and no demo balance. The
@@ -201,9 +201,12 @@ pnpm refuses to relink it.
   Arbitrum and Base (xStocks) and Avalanche (Dinari), none of which settle on Stellar. What Stellar
   does have, and what the catalog now offers, is funds: BENJI, USDY and the three Etherfuse
   sovereign-debt bonds. The Stocks tab explains all of this instead of inventing rows.
-- The header's account control is `AccountMenu`: a sign-in button while signed out, and once signed in
-  a menu with the Cavos identity (name, then email), the XLM that is actually spendable (balance minus
-  the reserve), the address with a copy button, and sign out. It is the only sign-out in the app.
+- The header's account control is `AccountMenu`: nothing while signed out, and once signed in a menu
+  with the Cavos identity (name, then email), the XLM that is actually spendable (balance minus the
+  reserve), the address with a copy button, and sign out. It is the only sign-out in the app.
+- The phone bar is three destinations — Home, Cards, Activity — plus a `More` tab that opens a
+  `Sheet` with the rest (Family, Swap, Earn, Settings), marking the current one. Seven equal tabs
+  squeezed the labels and the tap targets; the desktop rail still lists all seven.
 - `/receive` is token first, then address. Step one lists what the address can receive: XLM, the
   network's USDC even when the trustline is missing, and every other line the account already holds.
   Picking a token is what gates the QR: a token the account has no trustline for shows an "add trustline"
@@ -267,6 +270,35 @@ pnpm refuses to relink it.
 - Known gap: Activity reads Horizon `/payments`, and a Soroban swap is not one, so an Aquarius swap
   reaches no feed yet. The receipt and its explorer link are the record; accrued fees are
   `npm run collector:status`.
+
+## Agent cards (scoped spend for an agent key)
+A card is **not** a row we trust. It is a smart account (`smart-account-kit`, account wasm shipped by
+the kit) that a passkey on the user's device owns, plus a context rule naming one Ed25519 key and one
+spending-limit policy. The limit lives on chain; the database records what we did and reads back what
+the contract says.
+
+- `src/cards/chain.ts` owns every chain fact: deploys nothing, but reads rules/signers/limits, builds
+  the charge transfer and signs the auth entry. `KNOWN_AUTH_DIGEST_SCHEMES` maps the account wasm hash
+  to a digest scheme and **throws on an unknown hash** — a hash nobody knows is a deployment nobody can
+  sign for, and guessing produces a signature the verifier rejects.
+- `src/cards/service.ts` is the only place that mixes the two: DB state gates the call, the chain makes
+  the decision. `CHARGE_POLICY_REFUSED` comes from the contract, never from our arithmetic; a card
+  balance we computed is used for the UI only.
+- The browser never holds the deployer key. `POST /cards/relay` takes the `{func, auth}` the passkey
+  already signed and supplies the source account and the fee — the same shape the kit's `relayerUrl`
+  posts, which is why `web/src/aevum/cards/kit.ts` points it at our API. Deployment, rule add and rule
+  remove all go through it.
+- Issuing an agent returns the secret **once**. The grant (signer key data, limit, period, context
+  contract) only exists in that response, so the UI installs the rule immediately and treats a
+  half-finished install as a card to re-do, not to resume.
+- Freezing is a row plus a `frozen` state check; it is not an on-chain operation, so it stops our
+  charge door but not a key that talks to the contract directly. Revoking **is** on chain: remove the
+  rule, then mark the row. Say it that way in the UI.
+- Amounts cross the wire as major units (`"3"` = 3 XLM) and are converted to stroops once, inside
+  `src/cards/chain.ts`.
+- `npm run cards:smoke` is the proof, and it needs a funded `STELLAR_FEE_SECRET`, Soroban RPC and
+  Postgres. It signs in with SEP-53, deploys through the kit, charges until refused, and prints a
+  session under `SMOKE_DUMP_SESSION=1` so the `/cards` screen can be looked at against real rows.
 
 ## The batch-pay contract
 - `contracts/batch-pay` is the only contract; testnet `CBPNCFRPO6G2FSPKN6H4JKYNWDOG4SY5CCYJ7PZ362JW4Q6UIWK6SD76`,

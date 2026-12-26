@@ -8,7 +8,6 @@ import { networkConfig, useStellarNetwork } from "@/aevum/network";
 import { useAccount } from "@/aevum/queries/useChain";
 import { nativeReserve } from "@/aevum/stellar/account";
 import { useCavosAdapter } from "@/aevum/wallet/useCavosAdapter";
-import { ConnectWalletButton } from "./ConnectWalletButton";
 import { CopyButton } from "./CopyButton";
 import { AlertIcon, ChevronDown, SignOutIcon } from "./icons";
 
@@ -47,9 +46,10 @@ export function AccountMenu() {
     };
   }, [open]);
 
-  if (!isAuthenticated || address === null) {
-    return <ConnectWalletButton small label="Sign in" onPress={() => setOpen(false)} />;
-  }
+  // Signed out, the menu is nothing: each screen already carries one sign-in
+  // button, in the copy that explains the Cavos email wallet. A second one in
+  // the chrome is a second decision for the same action.
+  if (!isAuthenticated || address === null) return null;
 
   // The kit says why it cannot approve, and that reason is the only useful thing
   // to show here — a retry without it is a dead end.

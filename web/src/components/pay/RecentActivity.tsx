@@ -4,7 +4,6 @@ import Link from "next/link";
 import { networkConfig, useStellarNetwork } from "@/aevum/network";
 import { useAccount, usePaymentHistory } from "@/aevum/queries/useChain";
 import { useCavosAdapter } from "@/aevum/wallet/useCavosAdapter";
-import { ConnectWalletButton } from "./ConnectWalletButton";
 import { HistoryRow } from "./HistoryRow";
 
 export function RecentActivity({ limit = 4 }: { limit?: number }) {
@@ -23,9 +22,6 @@ export function RecentActivity({ limit = 4 }: { limit?: number }) {
       {!isAuthenticated ? (
         <div className="pay-empty">
           <p>Sign in to see your recent payments.</p>
-          <div style={{ marginTop: 12 }}>
-            <ConnectWalletButton />
-          </div>
         </div>
       ) : account.isPending || history.isPending ? (
         <div className="pay-empty" aria-live="polite">

@@ -1,56 +1,43 @@
-# Aether Rails — frontend
+# Aevum Pay — frontend
 
-Next.js 16 app, imported from [AevumPay](https://github.com/uuzor/AevumPay) at commit
+Next.js 16 App Router app, imported from [AevumPay](https://github.com/uuzor/AevumPay) at commit
 `52473a66d327f915c5ea4ffeeab512a36c595935` (MIT, see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md)).
 
 ## Run it
 
 ```bash
-cp .env.example .env.local   # fill in the addresses printed by your contract deploys
+cp .env.example .env.local   # NEXT_PUBLIC_* values: API url, Horizon, USDC issuer, Cavos app id
 pnpm install
 pnpm dev                     # http://localhost:3000
 ```
 
-`pnpm typecheck` and `pnpm build` both pass on this copy.
+`pnpm typecheck` and `pnpm build` both pass on this copy. The API must be running (`npm run dev` at
+the repository root) or every read fails at the first fetch.
 
-## Why `packages/aevum` is here
+## What this app is
 
-The app imports `@aevum-kit/aevum` in 18 files — chain config, contract ABIs, log helpers. Upstream
-that package lives at the repository root in a pnpm workspace. It is vendored under
-`packages/aevum` and `pnpm-workspace.yaml` is scoped to this directory so the frontend builds on its
-own, without dragging the upstream monorepo along. `next.config.ts` already lists it in
-`transpilePackages` because it ships TypeScript source.
+A Stellar-only payments app. There is no wallet-connect modal and no chain switcher: the wallet is
+Cavos embedded (or a classic Stellar signer), the network is a module-level choice in
+`src/aevum/network.ts`, and every balance and payment is read from Horizon or Soroban RPC directly.
 
-If you update from upstream, take `web/` and `packages/aevum/` together — taking only one breaks
-the build.
+`src/aevum/` is the client layer and the only place that talks to the chain:
 
-## What this app is, and what it is not
-
-It is a **QDay Aevum (EVM) payments app**: wagmi + viem + RainbowKit, contract calls against
-Aevum testnet (chain 44005), x402 invoices through `@qday/sdk`, and a gasless relayer route.
-
-It is **not** wired to the Aether Rails API in this repository. The backend signs users in with a
-Stellar key and ramps fiat to USDC on Stellar; this UI connects an EVM wallet and talks to contracts
-on Aevum. Bridging the two means replacing the wallet layer and the data source, not just the
-endpoints:
-
-| This UI | Aether Rails backend |
+| Path | What lives there |
 | - | - |
-| EVM wallet via wagmi (`src/lib/wagmi.ts`, `providers.tsx`) | Stellar signature sign-in (`POST /auth/nonce` → `/auth/verify`) |
-| Contract reads/writes on chain 44005 | REST calls to `/ramp/*`, `/wallets/*` |
-| `@qday/sdk` invoices, `src/app/api/relay` gasless relayer | Gaian quote → order → sign → verify |
-| `NEXT_PUBLIC_*` contract addresses | `NEXT_PUBLIC_API_URL` |
+| `api/` | the HTTP client for our Fastify API: types, endpoints, error mapping |
+| `queries/` | React Query hooks and the key factory (every key carries the network) |
+| `stellar/` | Horizon and Soroban access, route quoting, transaction building |
+| `cards/` | the smart-account kit factory for agent cards |
+| `network.ts` | the one place that resolves the selected network |
 
-Treat the screens and components as the design system to port: the pay shell, send/receive flows,
-activity list, and the settings surfaces are the reusable part.
+Page routes are under `src/app`, with the signed-in screens in the `(pay)` group and their shared
+shell (`PayShell`, `pay.css`) alongside them.
 
-## Layout
+## Layout notes
 
-```
-src/app/(pay)/      the app: send, request, activity, add, market, savings, agents, settings
-src/app/(site)/     checkout, receipts, docs, setup
-src/app/api/        invoices (x402) and the gasless relay route
-src/components/pay/ pay shell and sheets
-src/lib/            wagmi config, network switcher, session store, formatting
-packages/aevum/     vendored chain config, ABIs and helpers
-```
+`node_modules` here is a **pnpm** tree while the repository root is npm, and Turbopack only resolves
+packages above `web/` because `next.config.ts` sets `turbopack.root` to the repo root. Do not remove
+it, and do not run `npm install` in this directory: it would write a second lockfile for a pnpm tree.
+
+See the repository [README](../README.md) for the product, the API and what is proven, and
+[AGENTS.md](../AGENTS.md) for the conventions that bite.

@@ -72,6 +72,9 @@ function flowBuckets(entries: Flow[], days: number): number[] {
 }
 
 function Odometer({ text }: { text: string }) {
+  // An em dash at 44px and weight 500 reads as a redaction bar, not as "no
+  // value yet", so the placeholder is set small and quiet instead.
+  if (text === "—") return <span className="pay-amt-none">—</span>;
   return (
     <span className="digits" aria-hidden="true">
       {Array.from(text).map((char, index) => (
@@ -92,7 +95,7 @@ type CardState = "signed-out" | "loading" | "error" | "unfunded" | "no-usdc" | "
  * unfunded, no trustline — and none of them is filled in with a number.
  */
 export function BalanceCard() {
-  const { address, isAuthenticated, openModal } = useCavosAdapter();
+  const { address, isAuthenticated } = useCavosAdapter();
   const net = networkConfig(useStellarNetwork());
   const account = useAccount(isAuthenticated ? address : null);
   const history = usePaymentHistory(isAuthenticated ? address : null);
@@ -251,12 +254,12 @@ export function BalanceCard() {
         </div>
       </div>
 
+      {/* Signed out there is nothing to act on, so the row is not rendered at
+          all: an empty grid still holds its gap and leaves a hole under the
+          placeholder balance. */}
+      {state === "signed-out" ? null : (
       <div className="pay-acts">
-        {state === "signed-out" ? (
-          <button type="button" className="pay-btn blue" style={{ gridColumn: "1 / -1" }} onClick={() => openModal()}>
-            Sign in
-          </button>
-        ) : state === "error" ? (
+        {state === "error" ? (
           <button
             type="button"
             className="pay-btn blue"
@@ -276,6 +279,7 @@ export function BalanceCard() {
           </>
         )}
       </div>
+      )}
 
       <SendSheet open={sending} onClose={() => setSending(false)} />
     </section>

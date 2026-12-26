@@ -1,6 +1,7 @@
 import type { PayoutRequestService } from '../accounts/requests.ts'
 import type { AccountService } from '../accounts/service.ts'
 import type { AgentBudgetService } from '../agents/service.ts'
+import type { AgentCardService } from '../cards/service.ts'
 import type { AuthService } from '../auth/service.ts'
 import type { Database } from '../db/client.ts'
 import type { ProfileService } from '../profiles/service.ts'
@@ -21,6 +22,8 @@ export interface AppDependencies {
   payoutRequests?: PayoutRequestService
   ceilings?: CeilingService
   agents?: AgentBudgetService
+  /** Smart-account cards for agents. Optional: it needs a funded testnet payer. */
+  cards?: AgentCardService
   logger?: boolean
   /** Defaults to a deny-all CORS policy and loopback-only proxy trust. */
   http?: HttpConfig

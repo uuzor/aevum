@@ -1,6 +1,8 @@
 import { createPayoutRequestService } from './accounts/requests.ts'
 import { createAccountService } from './accounts/service.ts'
 import { createAgentBudgetService } from './agents/service.ts'
+import { createCardChain, loadCardChainConfig } from './cards/chain.ts'
+import { createAgentCardService } from './cards/service.ts'
 import { loadAuthConfig } from './auth/config.ts'
 import { createAuthService } from './auth/service.ts'
 import { connect } from './db/index.ts'
@@ -39,6 +41,13 @@ const wallets = createWalletService({ db, fystack: integrations.fystack, ceiling
 const accounts = createAccountService({ db, wallets, ceilings })
 const payoutRequests = createPayoutRequestService({ db, accounts })
 const agents = createAgentBudgetService({ db, fystack: integrations.fystack })
+// Cards need deployed contracts and a payer for fees. Without both, the routes
+// stay unregistered rather than answering with broken promises.
+const cardChainConfig = loadCardChainConfig()
+const cards =
+  cardChainConfig === null
+    ? undefined
+    : createAgentCardService({ db, chain: createCardChain(cardChainConfig) })
 const app = buildApp({
   db,
   auth,
@@ -49,6 +58,7 @@ const app = buildApp({
   payoutRequests,
   ceilings,
   agents,
+  ...(cards === undefined ? {} : { cards }),
   http: loadHttpConfig(),
   logger: true,
 })

@@ -26,6 +26,9 @@ technical spec in [Backend.md](Backend.md) — kept in sync with the code.
   the bank. Verified end to end (see [what is proven](#what-is-proven)).
 - **Pay several people at once.** One signature, one transaction, a row per recipient, and the fee
   counted per operation so the total shown is the total spent.
+- **Give an agent a card.** A household wallet can mint a prepaid card: a smart account this device
+  owns with a passkey, funded by you, spent by an agent's key. The limit is a Soroban policy on the
+  account, so the contract refuses an over-limit charge no matter who asks — including us.
 - **Share a wallet with a limit each.** A household or a team holds one wallet; every member gets a
   role and a per-payout limit. Inside the limit a payment pays straight away, above it the owner is
   asked first. Nobody approves their own request, and the vendor's ceiling stays the hard stop.
@@ -79,8 +82,14 @@ A signature from a key that is not a signer of the claimed address is rejected.
 deployed on testnet, and the swap screen only prefers it when the user still receives more than the
 DEX would pay.
 
-**The screens.** Home, send, receive, swap, earn, family, pay, activity, bank and settings are all
-wired to the Stellar layer in `web/src/aevum/` — Horizon for balances and payments, Soroban RPC for
+**A card that cannot overspend.** A passkey-owned smart account was deployed through the app's own
+relay, an agent's Ed25519 key was given a context rule with a spending-limit policy, and charges then
+moved real testnet XLM until the sixth one crossed the limit and the contract refused it with
+`CHARGE_POLICY_REFUSED`. Freezing, thawing, revoking and idempotent replay were exercised in the same
+run. `npm run cards:smoke` reproduces it; the limit is read back from the contract, not from our rows.
+
+**The screens.** Home, send, receive, swap, earn, family, cards, pay, activity, bank and settings are
+all wired to the Stellar layer in `web/src/aevum/` — Horizon for balances and payments, Soroban RPC for
 the yield vault. There is no EVM code left: the earlier prototype's screens, store and dependencies
 were removed.
 
@@ -105,6 +114,7 @@ The smoke suites, all against the real vendor sandboxes:
 ```bash
 npm run auth:smoke            # sign-in, nonce replay, session lifetime
 npm run family:smoke          # shared accounts: roles, self-approval, ceiling, expiry, USD maths
+npm run cards:smoke           # agent cards: passkey deploy, rule + limit, charge, refusal, revoke
 npm run accounts:smoke        # accounts, members and limits over HTTP
 npm run profiles:smoke        # username claims and reservations
 npm run wallets:smoke         # Fystack provisioning and withdrawals
@@ -120,7 +130,7 @@ destination, amount and memo field by field, because that is the transaction tha
 
 ## The API
 
-Fifty routes, no version prefix. `:id` is always our own UUID, scoped to the caller.
+Sixty-odd routes, no version prefix. `:id` is always our own UUID, scoped to the caller.
 
 | Area | Routes |
 | - | - |
@@ -131,6 +141,7 @@ Fifty routes, no version prefix. `:id` is always our own UUID, scoped to the cal
 | Ramp orders | `POST /ramp/quote`, `POST /ramp/sell/quote`, `POST /ramp/orders`, `POST /ramp/orders/:id/verify`, `GET /ramp/orders`, `GET /ramp/orders/:id` |
 | Banks and payouts | `GET /ramp/banks`, `POST /ramp/payout-accounts/verify`, `GET /ramp/payout-accounts`, `POST /ramp/payout-accounts`, `POST /ramp/payout-accounts/:id/default`, `DELETE /ramp/payout-accounts/:id` |
 | Wallets | `POST /wallets/provision`, `GET /wallets`, `POST /wallets/:id/withdraw`, `GET /wallets/:id/withdrawals/:withdrawalId` |
+| Cards | `GET /cards/network`, `POST /cards/relay`, `POST /cards/charge`, `POST/GET /accounts/:id/cards`, `GET /accounts/:id/cards/:cardId`, `POST` `:cardId/{activate,fund,freeze,unfreeze}`, `POST` `:cardId/agents`, `POST` `:cardId/agents/:agentId/{confirm,revoke}` |
 | Shared accounts | `POST/GET /accounts`, `GET /accounts/:id`, `POST /accounts/:id/members`, `DELETE /accounts/:id/members/:memberId`, `PUT /accounts/:id/limits`, `POST /accounts/:id/wallets`, `POST /accounts/:id/wallets/:walletId/payouts`, `POST /accounts/:id/preview`, `POST/GET /accounts/:id/payout-requests`, `GET /accounts/:id/payout-requests/:requestId`, `POST /accounts/:id/payout-requests/:requestId/approve`, `POST /accounts/:id/payout-requests/:requestId/deny`, `POST/GET /accounts/:id/agents`, `POST /accounts/:id/agents/:agentId/reconcile`, `GET /accounts/:id/ledger` |
 
 `POST /wallets/provision`, `POST /wallets/:id/withdraw` and `POST /ramp/orders` take an
@@ -263,6 +274,7 @@ src/profiles/      username claims and reservations
 src/wallets/       Fystack MPC wallets and withdrawals
 src/accounts/      shared accounts, members, limits, the approval queue and the ledger
 src/ramp/          Gaian identity, KYC, quotes, orders, payout accounts
+src/cards/         agent cards: chain reads/signing, and the service over them
 src/integrations/  vendor clients (Gaian, Fystack) with their own error mapping
 src/db/            pool, migrations, repositories, idempotency
 src/http/          Fastify app, routes, validation, rate limits, error mapping
