@@ -35,7 +35,7 @@ export function ConnectPrompt() {
     passkeySupported,
     approveWithPasskey,
   } = useCavosAdapter();
-  const { status, error, retry } = useCavosSession(adapter);
+  const { status, error, retryInSeconds, retry } = useCavosSession(adapter, address);
   const [approval, setApproval] = useState<string | null>(null);
 
   // Approving a device means unwrapping the wallet key with a passkey that was
@@ -115,10 +115,15 @@ export function ConnectPrompt() {
         {status === "error" && (
           <>
             The session could not be opened: {error}.{" "}
-            <button type="button" onClick={retry} style={inlineLink}>
-              Try again
-            </button>
-            .
+            {retryInSeconds === null || retryInSeconds === 0 ? (
+              <button type="button" onClick={retry} style={inlineLink}>
+                Try again
+              </button>
+            ) : (
+              <button type="button" disabled style={inlineLink}>
+                Try again in {retryInSeconds}s
+              </button>
+            )}
           </>
         )}
         {status === "idle" && "Preparing the session…"}

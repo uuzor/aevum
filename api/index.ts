@@ -17,6 +17,8 @@ import type { FastifyInstance } from 'fastify'
 import { createPayoutRequestService } from '../src/accounts/requests.ts'
 import { createAccountService } from '../src/accounts/service.ts'
 import { createAgentBudgetService } from '../src/agents/service.ts'
+import { createCardChain, loadCardChainConfig } from '../src/cards/chain.ts'
+import { createAgentCardService } from '../src/cards/service.ts'
 import { loadAuthConfig } from '../src/auth/config.ts'
 import { createAuthService } from '../src/auth/service.ts'
 import { connect } from '../src/db/index.ts'
@@ -66,6 +68,14 @@ async function boot(): Promise<Booted> {
   const accounts = createAccountService({ db, wallets, ceilings })
   const payoutRequests = createPayoutRequestService({ db, accounts })
   const agents = createAgentBudgetService({ db, fystack: integrations.fystack })
+  // Cards need deployed contracts and a payer for fees. Without both the routes
+  // stay unregistered rather than answering with broken promises — the same
+  // rule the long-running server uses, so Vercel and a box cannot drift.
+  const cardChainConfig = loadCardChainConfig()
+  const cards =
+    cardChainConfig === null
+      ? undefined
+      : createAgentCardService({ db, chain: createCardChain(cardChainConfig) })
   const app = buildApp({
     db,
     auth,
@@ -76,6 +86,7 @@ async function boot(): Promise<Booted> {
     payoutRequests,
     ceilings,
     agents,
+    ...(cards === undefined ? {} : { cards }),
     http: loadHttpConfig(),
     logger: true,
   })

@@ -41,6 +41,14 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error instanceof AppError) {
+      // The client can count down from this instead of guessing when the fixed
+      // window rolls over. It is a hint, not a guarantee across instances.
+      if (error.status === 429 && error.details !== undefined) {
+        const retryAfter = (error.details as { retryAfterSeconds?: unknown }).retryAfterSeconds;
+        if (typeof retryAfter === 'number' && retryAfter > 0) {
+          reply.header('retry-after', String(Math.max(1, Math.ceil(retryAfter))))
+        }
+      }
       return reply.status(error.status).send({
         error: {
           code: error.code,

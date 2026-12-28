@@ -342,13 +342,23 @@ try {
   await check('nonce requests are rate limited per address', async () => {
     const victim = Keypair.random().publicKey()
     const statuses: number[] = []
+    let retryAfter: string | null = null
     try {
       for (let attempt = 0; attempt < 12; attempt += 1) {
         const response = await call('POST', '/auth/nonce', { payload: { address: victim } })
         statuses.push(response.status)
+        if (response.status === 429) {
+          const header = response.headers['retry-after']
+          retryAfter = header === undefined ? null : String(Array.isArray(header) ? header[0] : header)
+        }
       }
       assert(statuses.includes(429), `never rate limited: ${statuses.join(',')}`)
-      return { statuses: statuses.join(',') }
+      // The client counts down from this instead of re-firing into the window.
+      assert(
+        retryAfter !== null && Number(retryAfter) > 0,
+        `429 carried no usable Retry-After: ${String(retryAfter)}`,
+      )
+      return { statuses: statuses.join(','), retryAfter }
     } finally {
       await db.query('DELETE FROM auth_nonces WHERE address = $1', [victim])
     }
