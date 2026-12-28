@@ -8,14 +8,14 @@ export interface HttpConfig {
   trustProxy: boolean | number | string
 }
 
-export function defaultHttpConfig(): HttpConfig {
-  return { corsOrigins: [], trustProxy: 'loopback' }
+export function defaultHttpConfig(env: NodeJS.ProcessEnv = process.env): HttpConfig {
+  return { corsOrigins: [], trustProxy: resolveTrustProxy(env) }
 }
 
 export function loadHttpConfig(env: NodeJS.ProcessEnv = process.env): HttpConfig {
   return {
     corsOrigins: loadCorsOrigins(env),
-    trustProxy: parseTrustProxy(env.TRUST_PROXY),
+    trustProxy: resolveTrustProxy(env),
   }
 }
 
@@ -36,6 +36,19 @@ function loadCorsOrigins(env: NodeJS.ProcessEnv): string[] {
   const domain = env.AUTH_DOMAIN?.trim()
   if (domain === undefined || domain === '') return []
   return domain.includes('://') ? [domain] : [`https://${domain}`, `http://${domain}`]
+}
+
+/**
+ * Behind Vercel the client address is one proxy hop away and that hop is not
+ * loopback, so the loopback default would ignore `X-Forwarded-For` and every
+ * caller would share one per-IP bucket. `TRUST_PROXY` still wins when it is
+ * set explicitly.
+ */
+function resolveTrustProxy(env: NodeJS.ProcessEnv): boolean | number | string {
+  const raw = env.TRUST_PROXY?.trim()
+  if (raw !== undefined && raw !== '') return parseTrustProxy(raw)
+  if (env.VERCEL === '1') return 1
+  return 'loopback'
 }
 
 function parseTrustProxy(raw: string | undefined): boolean | number | string {
