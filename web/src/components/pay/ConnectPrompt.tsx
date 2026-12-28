@@ -26,14 +26,28 @@ const inlineLink: CSSProperties = {
  * the bearer token every other call needs, so this card is the session's home.
  */
 export function ConnectPrompt() {
-  const { adapter, address, isAuthenticated, needsDeviceApproval, authorizeDevice } = useCavosAdapter();
+  const {
+    adapter,
+    address,
+    isAuthenticated,
+    needsDeviceApproval,
+    hasPasskey,
+    passkeySupported,
+    approveWithPasskey,
+  } = useCavosAdapter();
   const { status, error, retry } = useCavosSession(adapter);
   const [approval, setApproval] = useState<string | null>(null);
+
+  // Approving a device means unwrapping the wallet key with a passkey that was
+  // added to the wallet earlier. Both halves have to be there: a passkey on the
+  // wallet (`hasPasskey`, read from the account on chain) and a platform
+  // authenticator on this device to answer its prompt.
+  const canApprove = hasPasskey && passkeySupported;
 
   const approve = async () => {
     setApproval(null);
     try {
-      await authorizeDevice();
+      await approveWithPasskey();
     } catch (cause) {
       setApproval(cause instanceof Error ? cause.message : "this device could not be approved");
     }
@@ -47,13 +61,22 @@ export function ConnectPrompt() {
       <div className="pay-note-card">
         <AlertIcon size={18} />
         <p>
-          <b>Signed in as {shortAddress(address)}, but this browser cannot sign for that wallet.</b> The
-          key was created on another browser, device or site address and this one never received a copy,
-          so balances here are read-only and nothing can be sent. If the wallet has a passkey, approving
-          this device brings signing back; without one it only works on the device that created it.{" "}
-          <button type="button" onClick={() => void approve()} style={inlineLink}>
-            Verify this device
-          </button>
+          <b>Signed in as {shortAddress(address)}, but this browser cannot sign for that wallet.</b>{" "}
+          {canApprove ? (
+            <>
+              The key was created in another browser and this one has no copy of it. A passkey is on the
+              wallet, so approving this device restores signing here.{" "}
+              <button type="button" onClick={() => void approve()} style={inlineLink}>
+                Approve this device with your passkey
+              </button>
+            </>
+          ) : (
+            <>
+              The key was created in another browser and this one has no copy of it, so balances here are
+              read-only and nothing can be sent. This wallet has no passkey for another device to unlock —
+              open it in the browser that created it and add one there, then approve this device.
+            </>
+          )}
           {approval === null ? null : (
             <>
               {" "}

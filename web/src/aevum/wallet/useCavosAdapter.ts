@@ -53,6 +53,18 @@ export interface CavosAdapterState {
   needsDeviceApproval: boolean;
   /** The wallet carries a passkey, which is the only way this device can be approved. */
   hasPasskey: boolean;
+  /** Whether this browser can use a platform passkey at all (Face ID, Touch ID, PIN, key). */
+  passkeySupported: boolean;
+  /**
+   * Signs the wallet key over to a passkey, so another device can restore it.
+   * Needs a device that already holds the key — i.e. the one that created it.
+   */
+  addPasskey: () => Promise<void>;
+  /**
+   * Restores the wallet on this device by unwrapping the key with a passkey
+   * already added to the wallet. The only way in from a new browser.
+   */
+  approveWithPasskey: () => Promise<void>;
   /** Runs the kit's approval flow: a passkey prompt, or a refusal that says why. */
   authorizeDevice: () => Promise<void>;
   login: (provider?: CavosOAuthProvider) => void;
@@ -61,8 +73,20 @@ export interface CavosAdapterState {
 }
 
 export function useCavosAdapter(): CavosAdapterState {
-  const { wallet, user, isAuthenticated, isLoading, login, openModal, logout, walletStatus, authorizeDevice } =
-    useCavos();
+  const {
+    wallet,
+    user,
+    isAuthenticated,
+    isLoading,
+    login,
+    openModal,
+    logout,
+    walletStatus,
+    authorizeDevice,
+    passkeySupported,
+    enrollPasskeyDefault,
+    approveDeviceWithPasskey,
+  } = useCavos();
 
   const stellar = wallet !== null && wallet !== undefined && wallet.chain === "stellar" ? wallet : null;
   const needsDeviceApproval = walletStatus.needsDeviceApproval;
@@ -104,6 +128,9 @@ export function useCavosAdapter(): CavosAdapterState {
     isLoading,
     needsDeviceApproval,
     hasPasskey: walletStatus.hasPasskey,
+    passkeySupported,
+    addPasskey: enrollPasskeyDefault,
+    approveWithPasskey: approveDeviceWithPasskey,
     authorizeDevice,
     login: (provider: CavosOAuthProvider = "google") => login(provider),
     openModal: () => openModal(),
