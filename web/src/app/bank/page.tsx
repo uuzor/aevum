@@ -141,8 +141,8 @@ export default function BankPage() {
     setBusy(true);
     setError(null);
     try {
-      const { url } = await api.ramp.kycLink(user.id);
-      window.location.assign(url);
+      const { kycUrl } = await api.ramp.kycLink(user.id);
+      window.location.assign(kycUrl);
     } catch (cause) {
       setError(explain(cause));
     } finally {

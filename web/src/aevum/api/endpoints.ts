@@ -337,8 +337,8 @@ export function createApi(client: ApiClient) {
       markets: (id: string): Promise<unknown> =>
         client.get<{ markets: unknown }>(`/ramp/users/${encodeURIComponent(id)}/markets`).then((r) => r.markets),
 
-      kycLink: (id: string): Promise<{ url: string }> =>
-        client.post<{ url: string }>(`/ramp/users/${encodeURIComponent(id)}/kyc-link`),
+      kycLink: (id: string): Promise<{ kycUrl: string; kycStatus: string }> =>
+        client.post<{ kycUrl: string; kycStatus: string }>(`/ramp/users/${encodeURIComponent(id)}/kyc-link`),
 
       linkWallet: (
         id: string,
